@@ -1,5 +1,16 @@
 # Changelog
 
-## 3.3.0 - 2026-10-15
+## 3.3.0 - 2026-12-07
 
-- [TASK] Update the shared CKEditor 5 build (Resources/Public/Contrib, TYPO3 13.4/14.3) from 47.6.2 to 48.5.2 (CKEditor major update).
+- [FEATURE] Math equations support (MathType / MathML)
+- [FEATURE] Restricted editing mode
+- [FEATURE] Workspace draft support for presets, features, toolbar groups and comments
+- [FEATURE] Approved rebuild path for the shared CKEditor Contrib build
+- [TASK] Update CKEditor 5 from 47.6.2 to 48.5.2
+- [TASK] Realtime collaboration and comments work with TYPO3 workspaces
+- [TASK] DataHandler operations require an authenticated backend user
+- [BUGFIX] Editor loads when WProofreader is enabled without configuration
+- [BUGFIX] Frontend MathML renderer no longer corrupts Wiris data-mathml attributes
+- [BUGFIX] No duplicate preset rows for the same preset key
+- [BUGFIX] Fullscreen mode no longer throws an unexpected error in FormEngine
+- [BUGFIX] Toolbar item name popovers close after a drag and when the pointer leaves
