@@ -1,5 +1,39 @@
 import Sortable from "sortablejs";
+import { Popover } from "bootstrap";
 import Notification from "@typo3/backend/notification.js";
+
+// Item name popovers (data-bs-toggle="popover", hover trigger, rendered in <body>).
+const POPOVER_TRIGGER_SELECTOR = '.drag-grid [data-bs-toggle="popover"]';
+
+/**
+ * Bootstrap's hover trigger relies on mouseleave. Dragging an item, moving it to another
+ * grid, or leaving the page area skips that event, so the name popover stays open.
+ * This guard closes every item popover the pointer is no longer on.
+ */
+class PopoverGuard {
+  constructor() {
+    document.addEventListener("pointerover", (event) => this.handlePointerOver(event), true);
+    document.addEventListener("dragend", () => this.hideAll());
+    window.addEventListener("blur", () => this.hideAll());
+  }
+
+  handlePointerOver(event) {
+    const target = event.target instanceof Element ? event.target : null;
+    const trigger = target?.closest(POPOVER_TRIGGER_SELECTOR) || null;
+    const hoveredPopoverId = target?.closest(".popover")?.id || null;
+    this.hideAll(trigger, hoveredPopoverId);
+  }
+
+  hideAll(keepTrigger = null, keepPopoverId = null) {
+    document.querySelectorAll(POPOVER_TRIGGER_SELECTOR).forEach((element) => {
+      const popoverId = element.getAttribute("aria-describedby");
+      if (!popoverId || element === keepTrigger || popoverId === keepPopoverId) {
+        return;
+      }
+      Popover.getInstance(element)?.hide();
+    });
+  }
+}
 
 // Configuration
 const CONFIG = {
@@ -471,9 +505,10 @@ class EventHandlers {
 
 // Sortable manager
 class SortableManager {
-  constructor(state, eventHandlers) {
+  constructor(state, eventHandlers, popoverGuard) {
     this.state = state;
     this.eventHandlers = eventHandlers;
+    this.popoverGuard = popoverGuard;
     this.initializeSortables();
   }
 
@@ -487,9 +522,10 @@ class SortableManager {
         group: Array.isArray(config.group) 
           ? { name: config.group.join(','), pull: config.pull || true, put: config.put || true }
           : { name: config.group, pull: config.pull || true, put: config.put || true },
-        onStart: (evt) => {},
+        onStart: () => this.popoverGuard.hideAll(),
         onMove: (evt) => this.validateMovement(evt),
         onEnd: (evt) => {
+          this.popoverGuard.hideAll();
           if (evt.from === evt.to) this.eventHandlers.handleItemMove(evt, gridClass);
         },
       };
@@ -782,7 +818,8 @@ function showNotification(message, type = "info") {
 function initDragAndDropApp() {
   const state = new DragAndDropState();
   const eventHandlers = new EventHandlers(state);
-  const sortableManager = new SortableManager(state, eventHandlers);
+  const popoverGuard = new PopoverGuard();
+  const sortableManager = new SortableManager(state, eventHandlers, popoverGuard);
   const uiEventHandlers = new UIEventHandlers(state);
   const searchManager = new SearchManager(state);
 
