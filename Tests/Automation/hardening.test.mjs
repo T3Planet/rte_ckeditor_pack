@@ -100,9 +100,13 @@ test('check-javascript-modules.php: 48 patch result passes, the leaking version 
   execFileSync('git', ['worktree', 'add', '-q', '--detach', tmp, 'HEAD'], { cwd: ROOT });
   try {
     const script = path.join(ROOT, 'Build/Scripts/check-javascript-modules.php');
+    const patch = path.join(ROOT, 'Build/ckeditor/migrations/ckeditor48-adapt.patch');
     const run = (file) => spawnSync('php', [script, file, `--ext-root=${tmp}`, '--typo3=13.4.0', '--skip-files'], { encoding: 'utf8' });
+    if (spawnSync('git', ['apply', '--reverse', '--check', patch], { cwd: tmp }).status === 0) {
+      execFileSync('git', ['apply', '--reverse', patch], { cwd: tmp });
+    }
     assert.equal(run(path.join(tmp, 'Configuration/JavaScriptModules.php')).status, 0);
-    execFileSync('git', ['apply', path.join(ROOT, 'Build/ckeditor/migrations/ckeditor48-adapt.patch')], { cwd: tmp });
+    execFileSync('git', ['apply', patch], { cwd: tmp });
     const patched = run(path.join(tmp, 'Configuration/JavaScriptModules.php'));
     assert.equal(patched.status, 0, patched.stderr);
     const leaking = run(path.join(ROOT, 'Tests/Automation/Fixtures/JavaScriptModules-48-leaking.php'));

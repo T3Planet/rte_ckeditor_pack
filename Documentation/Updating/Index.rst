@@ -33,3 +33,14 @@ Before proceeding with any update:
 Review the changelog of all versions released since your current installation. This helps you understand new features, deprecations, or potential adjustments. You can find the full changelog in the documentation.
 
 Run the update on a test or staging environment, if possible. This allows you to identify any conflicts or required configuration updates safely. Always create a full database and file backup before updating the extension. This ensures you can roll back quickly in case of unexpected issues.
+
+After Updating to 3.3.0
+-----------------------
+
+Version 3.3.0 adds workspace columns to the preset, feature, toolbar group and comment tables. After updating the files, run **Analyze Database Structure** (Admin Tools > Maintenance) or:
+
+.. code-block:: bash
+
+   vendor/bin/typo3 database:updateschema
+
+No upgrade wizard is required.
