@@ -9,12 +9,16 @@ return [
         'crdate' => 'crdate',
         'versioningWS' => true,
         'rootLevel' => 1,
+        'security' => [
+            'ignoreRootLevelRestriction' => true,
+            'ignoreWebMountRestriction' => true,
+            'ignorePageTypeRestriction' => true,
+        ],
         'delete' => 'deleted',
         'hideTable' => true,
         'enablecolumns' => [
             'disabled' => 'hidden',
         ],
-        'searchFields' => 'preset_key',
         'iconfile' => 'EXT:rte_ckeditor_pack/Resources/Public/Icons/tx_rteckeditorpack_domain_model_preset.gif',
     ],
     'types' => [
@@ -50,7 +54,7 @@ return [
             'config' => [
                 'type' => 'input',
                 'size' => 30,
-                'eval' => 'trim,,unique',
+                'eval' => 'trim',
                 'required' => true,
                 'default' => '',
             ],
@@ -85,6 +89,7 @@ return [
                 'rows' => 5,
                 'eval' => 'trim',
                 'default' => '',
+                'searchable' => false,
             ],
         ],
         'processing_config' => [
@@ -97,6 +102,7 @@ return [
                 'eval' => 'trim',
                 'default' => '',
                 'enableRichtext' => false,
+                'searchable' => false,
             ],
         ],
     ],

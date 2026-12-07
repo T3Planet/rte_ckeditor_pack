@@ -92,8 +92,233 @@ class ProcessingConfigurationUtility
         // Marker allowTags + GHS disallow only (no editor height/CSS defaults).
         $configuration = GeneralUtility::makeInstance(EditorConfigurationBuilder::class)
             ->ensureCollaborationMarkerProcessing($configuration);
+        $configuration = self::applyMathEquationsProcessing($configuration);
+        $configuration = self::applyRestrictedEditingProcessing($configuration);
 
         return self::ensureEditorConfigurationStructure($configuration);
+    }
+
+    /**
+     * Keep restricted-editing exception markup through TYPO3 RTE processing.
+     *
+     * @param array<string, mixed> $configuration
+     * @return array<string, mixed>
+     */
+    public static function applyRestrictedEditingProcessing(array $configuration): array
+    {
+        if (!self::isRestrictedEditingEnabled($configuration)) {
+            return $configuration;
+        }
+
+        if (!isset($configuration['processing']) || !is_array($configuration['processing'])) {
+            $configuration['processing'] = [];
+        }
+
+        $configuration['processing']['allowTags'] = array_values(array_unique(array_merge(
+            ['span', 'div'],
+            (array)($configuration['processing']['allowTags'] ?? [])
+        )));
+        $configuration['processing']['allowAttributes'] = array_values(array_unique(array_merge(
+            ['class'],
+            (array)($configuration['processing']['allowAttributes'] ?? [])
+        )));
+
+        $configuration = self::ensureDefaultProcessingMode($configuration);
+
+        return self::rebuildProcFromProcessing($configuration);
+    }
+
+    /**
+     * @param array<string, mixed> $configuration
+     */
+    private static function isRestrictedEditingEnabled(array $configuration): bool
+    {
+        if (isset($configuration['restrictedEditing']) && is_array($configuration['restrictedEditing'])) {
+            return true;
+        }
+
+        foreach ($configuration['importModules'] ?? [] as $import) {
+            $exports = $import['exports'] ?? [];
+            if (is_string($exports)) {
+                $exports = GeneralUtility::trimExplode(',', $exports, true);
+            }
+            foreach ((array)$exports as $export) {
+                if (
+                    str_contains((string)$export, 'RestrictedEditing')
+                    || str_contains((string)$export, 'StandardEditingMode')
+                ) {
+                    return true;
+                }
+            }
+        }
+
+        $toolbarItems = $configuration['toolbar']['items'] ?? [];
+        foreach ((array)$toolbarItems as $item) {
+            if (!is_string($item)) {
+                continue;
+            }
+            if (str_starts_with($item, 'restrictedEditing')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Allow MathML tags/attributes when Math Equations is enabled so formulas survive RTE processing.
+     *
+     * @param array<string, mixed> $configuration
+     * @return array<string, mixed>
+     */
+    public static function applyMathEquationsProcessing(array $configuration): array
+    {
+        if (!self::isMathEquationsEnabled($configuration)) {
+            return $configuration;
+        }
+
+        $mathTags = [
+            'math', 'semantics', 'annotation', 'annotation-xml', 'mrow', 'mi', 'mn', 'mo', 'ms', 'mtext',
+            'mspace', 'mfrac', 'msqrt', 'mroot', 'msub', 'msup', 'msubsup', 'munder', 'mover', 'munderover',
+            'mtable', 'mtr', 'mtd', 'menclose', 'mstyle', 'mpadded', 'mphantom', 'mfenced', 'mmultiscripts',
+            'mprescripts', 'none', 'merror', 'mglyph', 'mlabeledtr',
+        ];
+        $mathAttributes = [
+            'xmlns', 'encoding', 'displaystyle', 'mathvariant', 'mathsize', 'mathcolor', 'mathbackground',
+            'linebreak', 'stretchy', 'fence', 'separator', 'lspace', 'rspace', 'maxsize', 'minsize',
+            'movablelimits', 'accent', 'accentunder', 'columnspan', 'rowspan', 'class', 'style', 'id',
+            'data-mathml', 'alt', 'role', 'aria-label',
+        ];
+
+        if (!isset($configuration['processing']) || !is_array($configuration['processing'])) {
+            $configuration['processing'] = [];
+        }
+
+        $configuration['processing']['allowTags'] = array_values(array_unique(array_merge(
+            $mathTags,
+            (array)($configuration['processing']['allowTags'] ?? [])
+        )));
+        $configuration['processing']['allowAttributes'] = array_values(array_unique(array_merge(
+            $mathAttributes,
+            (array)($configuration['processing']['allowAttributes'] ?? [])
+        )));
+        $configuration['processing']['allowTagsOutside'] = array_values(array_unique(array_merge(
+            ['math', 'img'],
+            (array)($configuration['processing']['allowTagsOutside'] ?? [])
+        )));
+
+        // Core Processing.yaml denies img on the DB HTMLparser; MathType image mode needs it.
+        $configuration = self::removeDeniedTags($configuration, ['img']);
+
+        $configuration = self::ensureDefaultProcessingMode($configuration);
+
+        return self::rebuildProcFromProcessing($configuration);
+    }
+
+    /**
+     * Drop listed tags from processing denyTags / HTMLparser_db.denyTags (CSV or list).
+     *
+     * @param array<string, mixed> $configuration
+     * @param list<string> $tags
+     * @return array<string, mixed>
+     */
+    private static function removeDeniedTags(array $configuration, array $tags): array
+    {
+        $tags = array_map('strtolower', $tags);
+
+        $stripFromList = static function (mixed $value) use ($tags): mixed {
+            if (is_string($value)) {
+                $parts = GeneralUtility::trimExplode(',', strtolower($value), true);
+                $parts = array_values(array_diff($parts, $tags));
+                return implode(',', $parts);
+            }
+            if (is_array($value)) {
+                return array_values(array_filter(
+                    $value,
+                    static fn ($item): bool => !in_array(strtolower((string)$item), $tags, true)
+                ));
+            }
+            return $value;
+        };
+
+        if (isset($configuration['processing']['denyTags'])) {
+            $configuration['processing']['denyTags'] = $stripFromList($configuration['processing']['denyTags']);
+        }
+        if (isset($configuration['processing']['HTMLparser_db']['denyTags'])) {
+            $configuration['processing']['HTMLparser_db']['denyTags'] = $stripFromList(
+                $configuration['processing']['HTMLparser_db']['denyTags']
+            );
+        }
+
+        return $configuration;
+    }
+
+    /**
+     * @param array<string, mixed> $configuration
+     */
+    private static function isMathEquationsEnabled(array $configuration): bool
+    {
+        // Prefer active editor config (works in unit tests / no Extbase context).
+        if (self::configurationDeclaresMathType($configuration)) {
+            return true;
+        }
+
+        try {
+            $presetRepository = GeneralUtility::makeInstance(PresetRepository::class);
+            $featureRepository = GeneralUtility::makeInstance(FeatureRepository::class);
+
+            $presetName = self::detectPresetName($configuration);
+            $preset = null;
+            if ($presetName) {
+                $preset = $presetRepository->findByPresetKey($presetName) ?? $presetRepository->findByUsage($presetName);
+            }
+
+            $presetUid = $preset?->getUid();
+            if ($presetUid !== null) {
+                $feature = $featureRepository->findByPresetUidAndConfigKey((int)$presetUid, 'MathEquations');
+                if ($feature !== null) {
+                    return $feature->isEnable();
+                }
+            }
+
+            $features = $featureRepository->findByConfigKey('MathEquations');
+            foreach ($features as $feature) {
+                if ($feature->isEnable()) {
+                    return true;
+                }
+            }
+        } catch (\Throwable) {
+            // Unit tests and early boot may lack Extbase persistence.
+            return false;
+        }
+
+        return false;
+    }
+
+    /**
+     * @param array<string, mixed> $configuration
+     */
+    private static function configurationDeclaresMathType(array $configuration): bool
+    {
+        if (!empty($configuration['mathTypeParameters']) || !empty($configuration['editor']['config']['mathTypeParameters'])) {
+            return true;
+        }
+
+        $toolbar = $configuration['editor']['config']['toolbar']
+            ?? $configuration['toolbar']
+            ?? null;
+        if (!is_array($toolbar)) {
+            return false;
+        }
+
+        $flatItems = [];
+        array_walk_recursive($toolbar, static function ($value) use (&$flatItems): void {
+            if (is_string($value)) {
+                $flatItems[] = $value;
+            }
+        });
+
+        return in_array('MathType', $flatItems, true) || in_array('ChemType', $flatItems, true);
     }
 
     /**

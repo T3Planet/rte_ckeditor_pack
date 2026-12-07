@@ -1,5 +1,4 @@
 import * as Core from "@ckeditor/ckeditor5-core";
-import { getDataFromElement } from '@ckeditor/ckeditor5-utils';
 import {
     LoaderOwner,
     showSharedLoader,
@@ -50,7 +49,6 @@ class RealtimeAdapter extends Core.Plugin {
             config.cloudServices.documentId = channelId;
         }
 
-        this._rtcLocalFallbackHtml = this._resolveRtcSourceHtml(this.channelElement);
         this._ensureInitialDataForRtc(config);
 
         this._loaderCopy = {
@@ -169,8 +167,9 @@ class RealtimeAdapter extends Core.Plugin {
         this._configureCommentMentionFeeds();
 
         if (editor.plugins.has('RealTimeCollaborativeEditing')) {
-            this._setupRtcLocalContentFallback(editor);
+            this._applyRtcPostInitGuards(editor);
         }
+        this._enableCollaborationCommandsInRestrictedEditing(editor);
     }
 
     /**
@@ -248,39 +247,55 @@ class RealtimeAdapter extends Core.Plugin {
     }
 
     /**
-     * Real-time collaboration forbids editor.setData() after init.
-     * Seed empty cloud sessions from the local field value first, then block setData().
+     * Real-time collaboration forbids editor.setData() after the editor is ready.
+     *
+     * Do NOT call editor.data.set() while CloudServices is connecting/hydrating —
+     * that corrupts the CRDT session. Seed empty FormEngine docs via
+     * config.initialData in _ensureInitialDataForRtc (constructor-time) instead.
      */
-    _setupRtcLocalContentFallback(editor) {
-        const localHtml = this._rtcLocalFallbackHtml || '';
-        let seeded = false;
-
-        const trySeedFromLocal = () => {
-            if (seeded || !localHtml) {
-                return;
-            }
-
-            const currentData = editor.getData({ skipListItemIds: true });
-            if (!this._isRtcEditorContentEmpty(currentData)) {
-                return;
-            }
-
-            seeded = true;
-            editor.data.set(localHtml, { suppressErrorInCollaboration: true });
-        };
-
-        const finalizeRtcGuards = () => {
-            trySeedFromLocal();
-            this._applyRtcSetDataGuard(editor);
+    _applyRtcPostInitGuards(editor) {
+        editor.once('ready', () => {
+            editor.setData = () => Promise.resolve();
             this._syncVisualEditorInitialData(editor);
-        };
-
-        editor.once('ready', finalizeRtcGuards);
-        editor.on('cs-connection-connected', trySeedFromLocal, { priority: 'low' });
+        });
     }
 
-    _applyRtcSetDataGuard(editor) {
-        editor.setData = () => Promise.resolve();
+    /**
+     * Restricted editing disables most commands outside exception regions.
+     * Collaboration UX (comments / track changes) must stay available with RTC.
+     *
+     * @see https://ckeditor.com/docs/ckeditor5/latest/features/restricted-editing.html
+     */
+    _enableCollaborationCommandsInRestrictedEditing(editor) {
+        if (!editor.plugins.has('RestrictedEditingModeEditing')) {
+            return;
+        }
+
+        const restrictedEditing = editor.plugins.get('RestrictedEditingModeEditing');
+        if (typeof restrictedEditing.enableCommand !== 'function') {
+            return;
+        }
+
+        // Commands that must work for commenting / suggestions while content is locked.
+        const collaborationCommands = [
+            'addCommentThread',
+            'removeCommentThread',
+            'updateCommentThread',
+            'addComment',
+            'updateComment',
+            'removeComment',
+            'trackChanges',
+            'acceptSuggestion',
+            'discardSuggestion',
+            'acceptAllSuggestions',
+            'discardAllSuggestions',
+        ];
+
+        collaborationCommands.forEach((commandName) => {
+            if (editor.commands.get(commandName)) {
+                restrictedEditing.enableCommand(commandName);
+            }
+        });
     }
 
     _syncVisualEditorInitialData(editor) {
@@ -292,15 +307,13 @@ class RealtimeAdapter extends Core.Plugin {
         // Visual Editor is TYPO3 v13+ only; dynamic import keeps v12 backend unaffected.
         import('@typo3/visual-editor/Frontend/stores/data-handler-store.js')
             .then(({ dataHandlerStore }) => {
+                if (editor.state === 'destroyed') {
+                    return;
+                }
                 const value = editor.getData({ skipListItemIds: true });
                 dataHandlerStore.setInitialData(host.table, host.uid, host.field, value);
             })
             .catch(() => {});
-    }
-
-    _isRtcEditorContentEmpty(data) {
-        const trimmed = (data || '').trim();
-        return trimmed === '' || trimmed === '<p></p>' || trimmed === '<p>&nbsp;</p>';
     }
 
     /**
@@ -420,27 +433,29 @@ class RealtimeAdapter extends Core.Plugin {
     /* ----------------------- Channel ID Helpers ----------------------- */
 
     /**
-     * RTC requires initial document content at create time (setData is forbidden after init).
-     * Visual Editor stores HTML on the wrapper element before CKEditor starts.
+     * RTC document seed.
+     *
+     * Never set config.initialData when RTC is enabled. The editor already reads the
+     * source element / textarea (FormEngine + Visual Editor). Seeding initialData on
+     * top of an existing Cloud document — especially after editing the same field in
+     * another workspace — causes:
+     * realtimecollaborationclient-init-connection-failed /
+     * mapping-model-offset-not-found (often around Math / soft breaks).
+     * Cloud remains source of truth when the document already exists; a new documentId
+     * (workspace + content revision) is seeded from the element HTML on first open.
      */
     _ensureInitialDataForRtc(config) {
         if (!this._hasRtcModules(config)) {
             return;
         }
 
-        const existing = typeof config.initialData === 'string' ? config.initialData.trim() : '';
-        if (existing) {
-            return;
-        }
-
-        const html = this._rtcLocalFallbackHtml || this._resolveRtcSourceHtml(this.channelElement);
-        if (!html) {
-            return;
-        }
-
-        config.initialData = html;
+        delete config.initialData;
         if (typeof this.editor.config.set === 'function') {
-            this.editor.config.set('initialData', html);
+            try {
+                this.editor.config.set('initialData', undefined);
+            } catch (e) {
+                // Some CKEditor builds reject clearing; deleting from _config is enough.
+            }
         }
     }
 
@@ -449,23 +464,6 @@ class RealtimeAdapter extends Core.Plugin {
             const moduleName = typeof entry === 'string' ? entry : entry?.module;
             return typeof moduleName === 'string' && moduleName.includes('real-time-collaboration');
         });
-    }
-
-    /**
-     * Read HTML the same way ClassicEditor does (textarea value, div innerHTML, VE value).
-     */
-    _resolveRtcSourceHtml(source) {
-        if (!source) {
-            return '';
-        }
-
-        const fromElement = getDataFromElement(source)?.trim() || '';
-        if (fromElement) {
-            return fromElement;
-        }
-
-        const veHost = source.closest?.('ve-editable-rich-text');
-        return veHost?.value?.trim() || '';
     }
 
     _ensureChannelId(element) {

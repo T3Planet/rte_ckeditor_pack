@@ -16,10 +16,14 @@ use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Backend\Utility\BackendUtility;
 use T3Planet\RteCkeditorPack\DataProvider\Modules;
 use T3Planet\RteCkeditorPack\Utility\ChannelIdUtility;
+use T3Planet\RteCkeditorPack\Utility\RtcDocumentRevisionUtility;
+use T3Planet\RteCkeditorPack\Utility\WorkspaceScopeUtility;
 use T3Planet\RteCkeditorPack\Domain\Repository\PresetRepository;
 use T3Planet\RteCkeditorPack\Domain\Model\Preset;
 use T3Planet\RteCkeditorPack\Domain\Repository\FeatureRepository;
 use T3Planet\RteCkeditorPack\Utility\ExtensionConfigurationUtility;
+use T3Planet\RteCkeditorPack\Utility\MarkdownMathPreserve;
+use T3Planet\RteCkeditorPack\Utility\WProofreaderStartupGuard;
 use T3Planet\RteCkeditorPack\Configuration\EditorConfigurationBuilder;
 use T3Planet\RteCkeditorPack\Configuration\MentionConfigurationBuilder;
 use T3Planet\RteCkeditorPack\Configuration\AIConfigurationBuilder;
@@ -94,6 +98,9 @@ class RteConfigurationModifier
             if ($presetUid > 0) {
                 $enabledFeatures = $this->featureRepository->findEnabledByPresetUid($presetUid);
                 $configuration = $this->addToolbarItems($configuration,$preset->getToolbarItems());
+                if ($this->isCollaborationFeatureEnabled('RestrictedEditingMode')) {
+                    $configuration = $this->normalizeRestrictedEditingToolbarPlaceholder($configuration);
+                }
             }
 
             if ($enabledFeatures) {
@@ -108,6 +115,8 @@ class RteConfigurationModifier
             } else {
                 $this->addExtensionSettings($configuration);
             }
+            $configuration = WProofreaderStartupGuard::apply($configuration);
+            $configuration = MarkdownMathPreserve::apply($configuration);
             if ($this->isBackendRequest()) {
                 $this->pageRenderer->addInlineSetting(null, 'ckeditor5Premium', $configuration);
             }
@@ -219,6 +228,10 @@ class RteConfigurationModifier
                         break;
                 }
             }
+
+            if ($recordConfigKey === 'RestrictedEditingMode') {
+                $configuration = $this->ensureRestrictedEditingDefaults($configuration);
+            }
         }
         
         return $configuration;
@@ -329,6 +342,18 @@ class RteConfigurationModifier
             }
         }
 
+        // Source editing cannot run with RTC (also remove Restricted Editing exports if present).
+        $removePlugins = $configuration['removePlugins'] ?? [];
+        if (!is_array($removePlugins)) {
+            $removePlugins = GeneralUtility::trimExplode(',', (string)$removePlugins, true);
+        }
+        foreach (['SourceEditing', 'SourceEditingEnhanced'] as $pluginName) {
+            if (!in_array($pluginName, $removePlugins, true)) {
+                $removePlugins[] = $pluginName;
+            }
+        }
+        $configuration['removePlugins'] = $removePlugins;
+
         return $configuration;
 
     }
@@ -397,9 +422,6 @@ class RteConfigurationModifier
         }
     }
 
-    /**
-     * Check Collaboration Mode
-     */
     private function isEnableRealTimeCollaboration(): bool
     {
         return $this->isCollaborationFeatureEnabled('RealTimeCollaboration');
@@ -496,12 +518,16 @@ class RteConfigurationModifier
             $editorContext = [];
         }
 
-        $recordUid = (int)(
-            $data['recordUid']
-            ?? $data['databaseRow']['uid']
-            ?? $data['uid']
-            ?? 0
-        );
+        $recordUid = WorkspaceScopeUtility::liveRecordUid([
+            'recordUid' => (int)(
+                $data['recordUid']
+                ?? $data['databaseRow']['uid']
+                ?? $data['uid']
+                ?? 0
+            ),
+            'uid' => $data['uid'] ?? null,
+            'databaseRow' => $data['databaseRow'] ?? $data,
+        ]);
 
         return [
             'table' => (string)($data['tableName'] ?? $data['table'] ?? $editorContext['table'] ?? ''),
@@ -532,8 +558,20 @@ class RteConfigurationModifier
             'effectivePid' => $context['pid'],
             'recordTypeValue' => $context['recordType'],
             'recordUid' => $context['recordUid'],
+            // Keep Live cloud documents stable ('live'); isolate draft workspaces.
+            'workspaceId' => $this->resolveCollaborationWorkspaceId(),
             'databaseRow' => is_array($databaseRow) ? $databaseRow : ($data['databaseRow'] ?? []),
         ]);
+    }
+
+    /**
+     * Workspace segment for ChannelIdUtility so RTC rooms do not cross Live ↔ draft.
+     *
+     * @return int|string
+     */
+    private function resolveCollaborationWorkspaceId(): int|string
+    {
+        return WorkspaceScopeUtility::collaborationSegment();
     }
 
     /**
@@ -599,6 +637,8 @@ class RteConfigurationModifier
             $configuration = $this->addRealTimeModules($configuration, $moduleConfiguration, $record);
         } elseif ($recordConfigKey === 'Images') {
             $configuration = $this->addImageModules($configuration, $moduleConfiguration, $record);
+        } elseif ($recordConfigKey === 'RestrictedEditingMode') {
+            $configuration = $this->addRestrictedEditingModules($configuration, $moduleConfiguration, $record);
         } else {
             if (isset($moduleConfiguration['hidden_premium']) && $moduleConfiguration['hidden_premium']) {
                 if ($this->checkPermission($recordConfigKey)) {
@@ -609,8 +649,157 @@ class RteConfigurationModifier
                 $configuration = $this->addImportModules($configuration, $moduleConfiguration);
             }
         }
-        return $configuration;
 
+        if ($recordConfigKey === 'MathEquations') {
+            $configuration = $this->ensureMathEquationsDefaults($configuration);
+        }
+
+        return $configuration;
+    }
+
+    /**
+     * Load StandardEditingMode or RestrictedEditingMode from the feature Mode dropdown.
+     * CKEditor cannot load both plugins in the same editor instance.
+     *
+     * @param array<string, mixed> $configuration
+     * @param array<string, mixed> $moduleConfiguration
+     * @param object $record
+     * @return array<string, mixed>
+     */
+    private function addRestrictedEditingModules(array $configuration, array $moduleConfiguration, $record): array
+    {
+        $mode = 'standard';
+        $fieldsJson = method_exists($record, 'getFields') ? $record->getFields() : null;
+        if (is_string($fieldsJson) && $fieldsJson !== '') {
+            $fields = json_decode($fieldsJson, true);
+            if (is_array($fields)) {
+                $modeRaw = $fields['restrictedEditing']['mode'] ?? 'standard';
+                // SELECT may initially store the options map; only a string value is a real choice.
+                $mode = is_string($modeRaw) && $modeRaw !== '' ? $modeRaw : 'standard';
+            }
+        }
+
+        $exports = $mode === 'restricted' ? 'RestrictedEditingMode' : 'StandardEditingMode';
+        $moduleConfiguration['module'] = [
+            [
+                'library' => '@ckeditor/ckeditor5-restricted-editing',
+                'exports' => $exports,
+            ],
+        ];
+
+        $configuration = $this->resolveRestrictedEditingToolbarItem($configuration, $mode);
+
+        return $this->addImportModules($configuration, $moduleConfiguration);
+    }
+
+    /**
+     * Collapse any legacy restrictedEditing* toolbar variants to the single Pack placeholder.
+     *
+     * @param array<string, mixed> $configuration
+     * @return array<string, mixed>
+     */
+    private function normalizeRestrictedEditingToolbarPlaceholder(array $configuration): array
+    {
+        return $this->rewriteRestrictedEditingToolbarItems($configuration, 'restrictedEditing');
+    }
+
+    /**
+     * Map the Pack placeholder to the CKEditor toolbar component for the selected mode.
+     * Standard → mark regions; Restricted → navigate regions.
+     *
+     * @param array<string, mixed> $configuration
+     * @return array<string, mixed>
+     */
+    private function resolveRestrictedEditingToolbarItem(array $configuration, string $mode): array
+    {
+        $ckItem = $mode === 'restricted' ? 'restrictedEditing' : 'restrictedEditingException';
+
+        return $this->rewriteRestrictedEditingToolbarItems($configuration, $ckItem);
+    }
+
+    /**
+     * Replace all restrictedEditing* string toolbar entries with a single target item.
+     *
+     * @param array<string, mixed> $configuration
+     * @return array<string, mixed>
+     */
+    private function rewriteRestrictedEditingToolbarItems(array $configuration, string $targetItem): array
+    {
+        $items = $configuration['toolbar']['items'] ?? null;
+        if (!is_array($items)) {
+            return $configuration;
+        }
+
+        $replaced = false;
+        $newItems = [];
+        foreach ($items as $item) {
+            if (is_string($item) && str_starts_with($item, 'restrictedEditing')) {
+                if (!$replaced) {
+                    $newItems[] = $targetItem;
+                    $replaced = true;
+                }
+                continue;
+            }
+            $newItems[] = $item;
+        }
+
+        $configuration['toolbar']['items'] = $newItems;
+
+        return $configuration;
+    }
+
+    /**
+     * Strip pack-only "mode" from editor config (not a CKEditor RestrictedEditing option).
+     * allowedCommands / allowedAttributes use CKEditor defaults unless set via YAML/TS.
+     *
+     * @param array<string, mixed> $configuration
+     * @return array<string, mixed>
+     */
+    private function ensureRestrictedEditingDefaults(array $configuration): array
+    {
+        if (!isset($configuration['restrictedEditing']) || !is_array($configuration['restrictedEditing'])) {
+            return $configuration;
+        }
+
+        unset($configuration['restrictedEditing']['mode']);
+
+        if ($configuration['restrictedEditing'] === []) {
+            unset($configuration['restrictedEditing']);
+        }
+
+        return $configuration;
+    }
+
+    /**
+     * Ensure MathType saves/renders reliably in TYPO3 by defaulting to image mode
+     * while keeping MathML service defaults available.
+     *
+     * @param array<string, mixed> $configuration
+     * @return array<string, mixed>
+     */
+    private function ensureMathEquationsDefaults(array $configuration): array
+    {
+        if (!isset($configuration['mathTypeParameters']) || !is_array($configuration['mathTypeParameters'])) {
+            $configuration['mathTypeParameters'] = [];
+        }
+        if (!isset($configuration['mathTypeParameters']['editorParameters']) || !is_array($configuration['mathTypeParameters']['editorParameters'])) {
+            $configuration['mathTypeParameters']['editorParameters'] = [];
+        }
+        if (!isset($configuration['mathTypeParameters']['editorParameters']['language'])) {
+            $configuration['mathTypeParameters']['editorParameters']['language'] = 'en';
+        }
+        // Prefer image output for TYPO3 FE; MathML remains editable via data-mathml.
+        if (!isset($configuration['mathTypeParameters']['editorParameters']['wiriseditorsavemode'])) {
+            $configuration['mathTypeParameters']['editorParameters']['wiriseditorsavemode'] = 'image';
+        }
+        if (!isset($configuration['mathTypeParameters']['serviceProviderProperties']) || !is_array($configuration['mathTypeParameters']['serviceProviderProperties'])) {
+            $configuration['mathTypeParameters']['serviceProviderProperties'] = [
+                'URI' => 'https://www.wiris.net/demo/plugins/app',
+                'server' => 'https://www.wiris.net',
+            ];
+        }
+
+        return $configuration;
     }
 
     private function processFieldConfiguration($fieldValues, array $fieldConfigArray, array $configuration, string $recordConfigKey): array
@@ -678,13 +867,38 @@ class RteConfigurationModifier
 
     private function ensureCollaborationChannelConfiguration(array $configuration, array $data): array
     {
-        $channelId = $configuration['collaboration']['channelId'] ?? null;
-        if (!$channelId) {
-            $channelId = ChannelIdUtility::buildChannelIdFromData($data);
-            $configuration['collaboration']['channelId'] = $channelId;
+        $hasChannel = isset($configuration['collaboration']['channelId'])
+            && is_string($configuration['collaboration']['channelId'])
+            && $configuration['collaboration']['channelId'] !== '';
+        $hasDocument = isset($configuration['cloudServices']['documentId'])
+            && is_string($configuration['cloudServices']['documentId'])
+            && $configuration['cloudServices']['documentId'] !== '';
+
+        // Preserve explicitly configured IDs (tests / custom YAML).
+        if ($hasChannel && $hasDocument) {
+            return $configuration;
         }
 
-        if (!isset($configuration['cloudServices']['documentId'])) {
+        $baseChannelId = $hasChannel
+            ? $configuration['collaboration']['channelId']
+            : ChannelIdUtility::buildChannelIdFromData($data);
+
+        // Fingerprint forces a fresh Cloud document when the editor schema changes or
+        // after workspace publish (revision bump). Prevents:
+        // realtimecollaborationclient-init-connection-failed /
+        // mapping-model-offset-not-found when Live HTML no longer matches a Cloud
+        // room that was edited in another workspace.
+        $fingerprint = $this->buildCollaborationSchemaFingerprint();
+        $revision = $this->buildCollaborationPublishRevision($data);
+        $channelId = 'ckdoc-' . substr(
+            hash('sha1', $baseChannelId . '|' . $fingerprint . '|r' . $revision),
+            0,
+            40
+        );
+
+        $configuration['collaboration']['channelId'] = $channelId;
+        $configuration['collaboration']['documentRevision'] = $revision;
+        if (!$hasDocument) {
             $configuration['cloudServices']['documentId'] = $channelId;
         }
 
@@ -692,8 +906,78 @@ class RteConfigurationModifier
     }
 
     /**
+     * Publish-only generation for Live Cloud rooms (stable across normal saves).
+     */
+    private function buildCollaborationPublishRevision(array $data): int
+    {
+        $table = (string)($data['tableName'] ?? $data['table'] ?? '');
+        $liveUid = WorkspaceScopeUtility::liveRecordUid($data);
+
+        return RtcDocumentRevisionUtility::currentRevision($table, $liveUid);
+    }
+
+    /**
+     * Schema-affecting features that must invalidate RTC cloud document identity.
+     */
+    private function buildCollaborationSchemaFingerprint(): string
+    {
+        // rtc-ws-v3: workspace-safe rooms + publish revision (invalidates polluted Live docs).
+        $parts = ['rtc-ws-v3'];
+        foreach (
+            [
+                'RestrictedEditingMode',
+                'MathEquations',
+                'TrackChanges',
+                'Comments',
+                'RevisionHistory',
+                'RealTimeCollaboration',
+            ] as $configKey
+        ) {
+            if ($this->isCollaborationFeatureEnabled($configKey)) {
+                $parts[] = $configKey;
+            }
+        }
+
+        $restrictedMode = $this->resolveRestrictedEditingMode();
+        if ($restrictedMode !== null) {
+            $parts[] = 'RestrictedEditingMode:' . $restrictedMode;
+        }
+
+        return implode('+', $parts);
+    }
+
+    private function resolveRestrictedEditingMode(): ?string
+    {
+        $preset = $this->resolveActivePreset();
+        if (!$preset) {
+            return null;
+        }
+
+        $feature = $this->featureRepository->findByPresetUidAndConfigKey(
+            $preset->getUid(),
+            'RestrictedEditingMode'
+        );
+        if ($feature === null || !$feature->isEnable()) {
+            return null;
+        }
+
+        $fieldsJson = $feature->getFields();
+        if (!is_string($fieldsJson) || $fieldsJson === '') {
+            return 'standard';
+        }
+
+        $fields = json_decode($fieldsJson, true);
+        if (!is_array($fields)) {
+            return 'standard';
+        }
+
+        $modeRaw = $fields['restrictedEditing']['mode'] ?? 'standard';
+        return is_string($modeRaw) && $modeRaw === 'restricted' ? 'restricted' : 'standard';
+    }
+
+    /**
      * Shared storage key for Non-RTC Comments (FormEngine + Visual Editor).
-     * Must match textarea name: data[table][uid][field].
+     * Canonical field id is data[table][uid][field]; draft workspaces append :ws:{id}.
      *
      * @param array<string, mixed> $configuration
      * @param array<string, mixed> $data
@@ -701,23 +985,34 @@ class RteConfigurationModifier
      */
     private function ensureCollaborationRteIdConfiguration(array $configuration, array $data): array
     {
+        $workspaceSegment = $data['workspaceId'] ?? WorkspaceScopeUtility::collaborationSegment();
+        $workspaceId = is_int($workspaceSegment) ? $workspaceSegment : 0;
+        $configuration['collaboration']['workspaceId'] = $workspaceSegment;
+
         $existing = $configuration['collaboration']['rteId'] ?? null;
         if (is_string($existing) && $existing !== '' && str_starts_with($existing, 'data[')) {
+            $configuration['collaboration']['rteId'] = WorkspaceScopeUtility::scopeRteId($existing, $workspaceId);
             return $configuration;
         }
 
         $table = (string)($data['tableName'] ?? $data['table'] ?? '');
         $field = (string)($data['fieldName'] ?? $data['field'] ?? '');
-        $uid = (int)($data['recordUid']
-            ?? $data['databaseRow']['uid']
-            ?? $data['uid']
-            ?? 0);
+        $uid = WorkspaceScopeUtility::liveRecordUid($data);
+        if ($uid <= 0) {
+            $uid = (int)($data['recordUid']
+                ?? $data['databaseRow']['uid']
+                ?? $data['uid']
+                ?? 0);
+        }
 
         if ($table === '' || $field === '' || $uid <= 0) {
             return $configuration;
         }
 
-        $configuration['collaboration']['rteId'] = sprintf('data[%s][%d][%s]', $table, $uid, $field);
+        $configuration['collaboration']['rteId'] = WorkspaceScopeUtility::scopeRteId(
+            sprintf('data[%s][%d][%s]', $table, $uid, $field),
+            $workspaceId
+        );
 
         return $configuration;
     }

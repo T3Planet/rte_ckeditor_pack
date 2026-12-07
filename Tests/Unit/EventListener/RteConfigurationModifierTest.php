@@ -9,13 +9,18 @@ use PHPUnit\Framework\MockObject\MockObject;
 use T3Planet\RteCkeditorPack\Configuration\MentionConfigurationBuilder;
 use T3Planet\RteCkeditorPack\Configuration\SettingConfigurationHandler;
 use T3Planet\RteCkeditorPack\DataProvider\Modules;
+use T3Planet\RteCkeditorPack\Domain\Model\Feature;
+use T3Planet\RteCkeditorPack\Domain\Model\Preset;
 use T3Planet\RteCkeditorPack\Domain\Model\ToolbarGroups;
 use T3Planet\RteCkeditorPack\Domain\Repository\FeatureRepository;
 use T3Planet\RteCkeditorPack\Domain\Repository\PresetRepository;
 use T3Planet\RteCkeditorPack\Domain\Repository\ToolbarGroupsRepository;
 use T3Planet\RteCkeditorPack\EventListener\RteConfigurationModifier;
+use T3Planet\RteCkeditorPack\Utility\ChannelIdUtility;
 use TYPO3\CMS\Core\Cache\CacheManager;
 use TYPO3\CMS\Core\Cache\Frontend\FrontendInterface;
+use TYPO3\CMS\Core\Context\Context;
+use TYPO3\CMS\Core\Context\WorkspaceAspect;
 use TYPO3\CMS\Core\Page\PageRenderer;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\TestingFramework\Core\AccessibleObjectInterface;
@@ -249,6 +254,118 @@ class RteConfigurationModifierTest extends BaseTestCase
     }
 
     #[Test]
+    public function buildCollaborationContextUsesLiveWorkspaceSegmentByDefault(): void
+    {
+        $context = new Context();
+        $context->setAspect('workspace', new WorkspaceAspect(0));
+        GeneralUtility::setSingletonInstance(Context::class, $context);
+
+        $modifier = $this->createAccessibleModifier();
+        $result = $this->invokePrivate($modifier, 'buildCollaborationContext', [
+            ['databaseRow' => ['uid' => 10]],
+            [
+                'table' => 'tt_content',
+                'field' => 'bodytext',
+                'pid' => 1,
+                'recordType' => 'text',
+                'recordUid' => 10,
+            ],
+        ]);
+
+        self::assertSame('live', $result['workspaceId']);
+    }
+
+    #[Test]
+    public function buildCollaborationContextInjectsDraftWorkspaceId(): void
+    {
+        $context = new Context();
+        $context->setAspect('workspace', new WorkspaceAspect(2));
+        GeneralUtility::setSingletonInstance(Context::class, $context);
+
+        $modifier = $this->createAccessibleModifier();
+        $result = $this->invokePrivate($modifier, 'buildCollaborationContext', [
+            ['databaseRow' => ['uid' => 10]],
+            [
+                'table' => 'tt_content',
+                'field' => 'bodytext',
+                'pid' => 1,
+                'recordType' => 'text',
+                'recordUid' => 10,
+            ],
+        ]);
+
+        self::assertSame(2, $result['workspaceId']);
+    }
+
+    #[Test]
+    public function ensureCollaborationChannelConfigurationDiffersBetweenLiveAndDraftWorkspace(): void
+    {
+        $modifier = $this->createAccessibleModifier();
+        $base = [
+            'tableName' => 'tt_content',
+            'fieldName' => 'bodytext',
+            'effectivePid' => 0,
+            'databaseRow' => [
+                'uid' => 42,
+                'tstamp' => 100,
+                'bodytext' => '<p>Live</p>',
+            ],
+        ];
+
+        $live = $this->invokePrivate(
+            $modifier,
+            'ensureCollaborationChannelConfiguration',
+            [[], array_merge($base, ['workspaceId' => 'live'])]
+        );
+        $draft = $this->invokePrivate(
+            $modifier,
+            'ensureCollaborationChannelConfiguration',
+            [[], array_merge($base, ['workspaceId' => 2])]
+        );
+
+        self::assertNotSame(
+            $live['collaboration']['channelId'],
+            $draft['collaboration']['channelId']
+        );
+        self::assertNotSame(
+            ChannelIdUtility::buildChannelIdFromData(array_merge($base, ['workspaceId' => 'live'])),
+            ChannelIdUtility::buildChannelIdFromData(array_merge($base, ['workspaceId' => 2]))
+        );
+    }
+
+    #[Test]
+    public function ensureCollaborationChannelConfigurationDiffersWhenPublishRevisionChanges(): void
+    {
+        $modifier = $this->createAccessibleModifier();
+        $base = [
+            'tableName' => 'tt_content',
+            'fieldName' => 'bodytext',
+            'effectivePid' => 0,
+            'workspaceId' => 'live',
+            'databaseRow' => [
+                'uid' => 42,
+                'bodytext' => '<p>Content</p>',
+            ],
+        ];
+
+        $before = $this->invokePrivate($modifier, 'ensureCollaborationChannelConfiguration', [[], $base]);
+
+        // Simulate workspace publish bumping the Live Cloud generation.
+        $registry = $this->createMock(\TYPO3\CMS\Core\Registry::class);
+        $registry->method('get')->willReturn(3);
+        GeneralUtility::setSingletonInstance(\TYPO3\CMS\Core\Registry::class, $registry);
+
+        $after = $this->invokePrivate($modifier, 'ensureCollaborationChannelConfiguration', [[], $base]);
+
+        self::assertNotSame(
+            $before['collaboration']['channelId'],
+            $after['collaboration']['channelId']
+        );
+        self::assertSame(0, $before['collaboration']['documentRevision']);
+        self::assertSame(3, $after['collaboration']['documentRevision']);
+    }
+
+    #[Test]
     public function ensureCollaborationChannelConfigurationPreservesExistingChannelId(): void
     {
         $modifier = $this->createAccessibleModifier();
@@ -267,6 +384,10 @@ class RteConfigurationModifierTest extends BaseTestCase
     #[Test]
     public function ensureCollaborationRteIdConfigurationBuildsCanonicalFieldId(): void
     {
+        $context = new Context();
+        $context->setAspect('workspace', new WorkspaceAspect(0));
+        GeneralUtility::setSingletonInstance(Context::class, $context);
+
         $modifier = $this->createAccessibleModifier();
 
         $data = [
@@ -278,6 +399,41 @@ class RteConfigurationModifierTest extends BaseTestCase
         $result = $this->invokePrivate($modifier, 'ensureCollaborationRteIdConfiguration', [[], $data]);
 
         self::assertSame('data[tt_content][141][bodytext]', $result['collaboration']['rteId']);
+        self::assertSame('live', $result['collaboration']['workspaceId']);
+    }
+
+    #[Test]
+    public function ensureCollaborationRteIdConfigurationScopesDraftWorkspace(): void
+    {
+        $context = new Context();
+        $context->setAspect('workspace', new WorkspaceAspect(2));
+        GeneralUtility::setSingletonInstance(Context::class, $context);
+
+        $modifier = $this->createAccessibleModifier();
+        $data = [
+            'tableName' => 'tt_content',
+            'fieldName' => 'bodytext',
+            'recordUid' => 141,
+            'workspaceId' => 2,
+        ];
+
+        $result = $this->invokePrivate($modifier, 'ensureCollaborationRteIdConfiguration', [[], $data]);
+
+        self::assertSame('data[tt_content][141][bodytext]:ws:2', $result['collaboration']['rteId']);
+        self::assertSame(2, $result['collaboration']['workspaceId']);
+    }
+
+    #[Test]
+    public function resolveEditorContextUsesLiveUidForWorkspaceVersions(): void
+    {
+        $modifier = $this->createAccessibleModifier();
+        $result = $this->invokePrivate($modifier, 'resolveEditorContext', [[
+            'tableName' => 'tt_content',
+            'fieldName' => 'bodytext',
+            'databaseRow' => ['uid' => 500, 't3ver_oid' => 141, 'pid' => 1],
+        ]]);
+
+        self::assertSame(141, $result['recordUid']);
     }
 
     #[Test]
@@ -372,5 +528,224 @@ class RteConfigurationModifierTest extends BaseTestCase
 
         self::assertArrayHasKey('fontFamily', $result);
         self::assertSame(['bold', 'italic', 'underline'], $result['fontFamily']);
+    }
+
+    #[Test]
+    public function resolveRestrictedEditingToolbarItemMapsStandardModeToExceptionItem(): void
+    {
+        $modifier = $this->createAccessibleModifier();
+        $configuration = [
+            'toolbar' => [
+                'items' => ['bold', 'restrictedEditing', 'italic'],
+            ],
+        ];
+
+        $result = $this->invokePrivate(
+            $modifier,
+            'resolveRestrictedEditingToolbarItem',
+            [$configuration, 'standard']
+        );
+
+        self::assertSame(['bold', 'restrictedEditingException', 'italic'], $result['toolbar']['items']);
+    }
+
+    #[Test]
+    public function resolveRestrictedEditingToolbarItemMapsRestrictedModeToNavigationItem(): void
+    {
+        $modifier = $this->createAccessibleModifier();
+        $configuration = [
+            'toolbar' => [
+                'items' => ['bold', 'restrictedEditingException', 'italic'],
+            ],
+        ];
+
+        $result = $this->invokePrivate(
+            $modifier,
+            'resolveRestrictedEditingToolbarItem',
+            [$configuration, 'restricted']
+        );
+
+        self::assertSame(['bold', 'restrictedEditing', 'italic'], $result['toolbar']['items']);
+    }
+
+    #[Test]
+    public function rewriteRestrictedEditingToolbarItemsCollapsesLegacyVariantsToSingleItem(): void
+    {
+        $modifier = $this->createAccessibleModifier();
+        $configuration = [
+            'toolbar' => [
+                'items' => [
+                    'bold',
+                    'restrictedEditing',
+                    'restrictedEditingException',
+                    'restrictedEditing:dropdown',
+                    '|',
+                    'italic',
+                ],
+            ],
+        ];
+
+        $result = $this->invokePrivate(
+            $modifier,
+            'rewriteRestrictedEditingToolbarItems',
+            [$configuration, 'restrictedEditing']
+        );
+
+        self::assertSame(['bold', 'restrictedEditing', '|', 'italic'], $result['toolbar']['items']);
+    }
+
+    #[Test]
+    public function ensureRestrictedEditingDefaultsStripsPackOnlyModeKey(): void
+    {
+        $modifier = $this->createAccessibleModifier();
+        $configuration = [
+            'restrictedEditing' => [
+                'mode' => 'restricted',
+                'allowedCommands' => ['bold'],
+            ],
+        ];
+
+        $result = $this->invokePrivate($modifier, 'ensureRestrictedEditingDefaults', [$configuration]);
+
+        self::assertArrayNotHasKey('mode', $result['restrictedEditing']);
+        self::assertSame(['bold'], $result['restrictedEditing']['allowedCommands']);
+    }
+
+    #[Test]
+    public function ensureRestrictedEditingDefaultsRemovesEmptyRestrictedEditingNode(): void
+    {
+        $modifier = $this->createAccessibleModifier();
+        $configuration = [
+            'restrictedEditing' => [
+                'mode' => 'standard',
+            ],
+        ];
+
+        $result = $this->invokePrivate($modifier, 'ensureRestrictedEditingDefaults', [$configuration]);
+
+        self::assertArrayNotHasKey('restrictedEditing', $result);
+    }
+
+    #[Test]
+    public function addRestrictedEditingModulesLoadsStandardEditingModeByDefault(): void
+    {
+        $modifier = $this->createAccessibleModifier();
+        $feature = new class () {
+            public function getFields(): string
+            {
+                return '';
+            }
+        };
+
+        $configuration = [
+            'toolbar' => ['items' => ['restrictedEditing']],
+            'importModules' => [],
+        ];
+
+        $result = $this->invokePrivate(
+            $modifier,
+            'addRestrictedEditingModules',
+            [$configuration, ['module' => []], $feature]
+        );
+
+        self::assertSame('restrictedEditingException', $result['toolbar']['items'][0]);
+        self::assertContains(
+            [
+                'module' => '@ckeditor/ckeditor5-restricted-editing',
+                'exports' => ['StandardEditingMode'],
+            ],
+            $result['importModules']
+        );
+    }
+
+    #[Test]
+    public function addRestrictedEditingModulesLoadsRestrictedEditingModeWhenConfigured(): void
+    {
+        $modifier = $this->createAccessibleModifier();
+        $feature = new class () {
+            public function getFields(): string
+            {
+                return json_encode(['restrictedEditing' => ['mode' => 'restricted']], JSON_THROW_ON_ERROR);
+            }
+        };
+
+        $configuration = [
+            'toolbar' => ['items' => ['restrictedEditing']],
+            'importModules' => [],
+        ];
+
+        $result = $this->invokePrivate(
+            $modifier,
+            'addRestrictedEditingModules',
+            [$configuration, ['module' => []], $feature]
+        );
+
+        self::assertSame('restrictedEditing', $result['toolbar']['items'][0]);
+        self::assertContains(
+            [
+                'module' => '@ckeditor/ckeditor5-restricted-editing',
+                'exports' => ['RestrictedEditingMode'],
+            ],
+            $result['importModules']
+        );
+    }
+
+    #[Test]
+    public function isEnableRealTimeCollaborationDoesNotBlockWhenRestrictedEditingIsEnabled(): void
+    {
+        $preset = $this->createMock(Preset::class);
+        $preset->method('getUid')->willReturn(1);
+        $this->mockedPresetRepository->method('findByUsage')->willReturn($preset);
+
+        $enabledFeature = $this->createMock(Feature::class);
+        $enabledFeature->method('isEnable')->willReturn(true);
+
+        $this->mockedFeatureRepository->method('findByPresetUidAndConfigKey')
+            ->willReturnCallback(
+                static fn(int $uid, string $key): ?Feature => in_array(
+                    $key,
+                    ['RealTimeCollaboration', 'RestrictedEditingMode'],
+                    true
+                ) ? $enabledFeature : null
+            );
+
+        $modifier = $this->createAccessibleModifier();
+
+        self::assertTrue($this->invokePrivate($modifier, 'isEnableRealTimeCollaboration'));
+    }
+
+    #[Test]
+    public function buildCollaborationSchemaFingerprintIncludesRestrictedEditingMode(): void
+    {
+        $preset = $this->createMock(Preset::class);
+        $preset->method('getUid')->willReturn(1);
+        $this->mockedPresetRepository->method('findByUsage')->willReturn($preset);
+
+        $rtc = $this->createMock(Feature::class);
+        $rtc->method('isEnable')->willReturn(true);
+
+        $restricted = $this->createMock(Feature::class);
+        $restricted->method('isEnable')->willReturn(true);
+        $restricted->method('getFields')->willReturn(
+            json_encode(['restrictedEditing' => ['mode' => 'restricted']], JSON_THROW_ON_ERROR)
+        );
+
+        $this->mockedFeatureRepository->method('findByPresetUidAndConfigKey')
+            ->willReturnCallback(
+                static function (int $uid, string $key) use ($rtc, $restricted): ?Feature {
+                    return match ($key) {
+                        'RealTimeCollaboration' => $rtc,
+                        'RestrictedEditingMode' => $restricted,
+                        default => null,
+                    };
+                }
+            );
+
+        $modifier = $this->createAccessibleModifier();
+        $fingerprint = $this->invokePrivate($modifier, 'buildCollaborationSchemaFingerprint');
+
+        self::assertStringContainsString('RealTimeCollaboration', $fingerprint);
+        self::assertStringContainsString('RestrictedEditingMode:restricted', $fingerprint);
+        self::assertStringStartsWith('rtc-ws-v3', $fingerprint);
     }
 }
