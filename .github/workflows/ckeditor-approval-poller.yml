@@ -1,9 +1,9 @@
 name: CKEditor approval poller
 
-# Daily: read approve/skip replies for the open CKEditor update request on ClickUp.
+# Twice a month: read approve/skip replies for the open CKEditor update request on ClickUp.
 on:
   schedule:
-    - cron: '0 4 * * *'     # 04:00 UTC = 09:30 IST
+    - cron: '0 4 1,15 * *'  # 1st and 15th, 04:00 UTC = 09:30 IST
   workflow_dispatch:
     inputs:
       dry_run:
@@ -57,7 +57,7 @@ jobs:
             -f request_id="$REQUEST_ID" -f target_version="$TARGET_VERSION"
 
       # gh workflow run is a separate step. If it fails, the task is already "approved"
-      # and the daily poller would never look at it again. Put the same approve comment back.
+      # and the next poller run would never look at it again. Put the same approve comment back.
       - name: Undo approval when the rebuild did not start
         if: ${{ failure() && steps.poll.outputs.dispatch == 'true' && steps.dispatch.outcome == 'failure' }}
         env:
