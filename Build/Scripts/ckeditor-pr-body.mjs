@@ -12,7 +12,7 @@ export function renderBody(template, r, env = process.env) {
   const t = r.tracks || {};
   const vars = {
     REQUEST_ID: r.id, TARGET: r.targetVersion, FROM: r.fromVersion ?? 'n/a',
-    APPROVER: r.decision?.username ?? 'n/a', APPROVED_AT: r.decision?.date?.slice(0, 10) ?? 'n/a',
+    APPROVED_AT: r.decision?.date?.slice(0, 10) ?? 'n/a',
     CLICKUP_TASK: r.clickupTaskId ? `https://app.clickup.com/t/${r.clickupTaskId}` : 'n/a',
     V13_BRANCH: t['13.4']?.branch ?? 'n/a', V13_RELEASE: `${t['13.4']?.release ?? 'n/a'} (${t['13.4']?.releaseTag ?? '-'})`,
     V14_BRANCH: t['14.3']?.branch ?? 'n/a', V14_RELEASE: `${t['14.3']?.release ?? 'n/a'} (${t['14.3']?.releaseTag ?? '-'})`,
