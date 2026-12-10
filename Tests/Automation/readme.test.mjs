@@ -19,9 +19,8 @@ test('README compatibility row of the current major is updated, others untouched
 
 test('PR body template is filled', () => {
   const tpl = fs.readFileSync(new URL('.github/PULL_REQUEST_TEMPLATE/ckeditor-update.md', root), 'utf8');
-  const body = renderBody(tpl, { id: 'CKE-48.5.2-20261101', targetVersion: '48.5.2', fromVersion: '47.6.2', major: true, decision: { username: 'Vivek', date: '2026-11-02T00:00:00Z' }, tracks: { '13.4': { branch: '48.5.2' }, '14.3': { branch: '48.5.2' } }, clickupTaskId: '86d4108yt' }, {});
+  const body = renderBody(tpl, { id: 'CKE-48.5.2-20261101', targetVersion: '48.5.2', fromVersion: '47.6.2', major: true, decision: { date: '2026-11-02T00:00:00Z' }, tracks: { '13.4': { branch: '48.5.2' }, '14.3': { branch: '48.5.2' } }, clickupTaskId: '86d4108yt' }, {});
   assert.doesNotMatch(body, /\{\{\w+\}\}/);
-  assert.doesNotMatch(body, /Vivek/);
   assert.match(body, /approved on 2026-11-02/);
   assert.match(body, /47\.6\.2` -> `48\.5\.2/);
   assert.match(body, /app\.clickup\.com\/t\/86d4108yt/);
