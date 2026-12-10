@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use TYPO3\CMS\Core\Utility\VersionNumberUtility;
 
 // TYPO3 includes this file inside its own scope (ImportMap), so keep every variable local:
@@ -8,7 +10,8 @@ return (static function (): array {
 $typo3VersionArray = VersionNumberUtility::convertVersionStringToArray(VersionNumberUtility::getCurrentTypo3Version());
 
 $contrib = 'Contrib-12';
-if (version_compare($typo3VersionArray['version_main'], 12, '>')) {
+// version_main is an int; avoid version_compare() under strict_types.
+if ((int)($typo3VersionArray['version_main'] ?? 0) > 12) {
     $contrib = 'Contrib';
 }
 

@@ -1,10 +1,12 @@
 <?php
 
-use T3Planet\RteCkeditorPack\Middleware\CommentTread;
-use T3Planet\RteCkeditorPack\Middleware\ParsedHtmlForFrontend;
-use T3Planet\RteCkeditorPack\Middleware\RevisionHistory;
-use T3Planet\RteCkeditorPack\Middleware\Suggestions;
-use T3Planet\RteCkeditorPack\Middleware\TokenGenerate;
+declare(strict_types=1);
+
+use T3Planet\RteCkeditorPack\Middleware\CommentThreadMiddleware;
+use T3Planet\RteCkeditorPack\Middleware\ParsedHtmlForFrontendMiddleware;
+use T3Planet\RteCkeditorPack\Middleware\RevisionHistoryMiddleware;
+use T3Planet\RteCkeditorPack\Middleware\SuggestionsMiddleware;
+use T3Planet\RteCkeditorPack\Middleware\TokenGenerateMiddleware;
 use T3Planet\RteCkeditorPack\Middleware\VisualEditorStylesMiddleware;
 
 return [
@@ -12,7 +14,7 @@ return [
         // Non-RTC Comments adapter calls /comments* on the site host (not /typo3/ajax).
         // Must run after FE backend-user auth so Visual Editor sessions are recognized.
         't3planet/threadcomment' => [
-            'target' => CommentTread::class,
+            'target' => CommentThreadMiddleware::class,
             'after' => [
                 'typo3/cms-frontend/backend-user-authentication',
             ],
@@ -21,7 +23,7 @@ return [
             ],
         ],
         't3planet/parsedcommenthtml' => [
-            'target' => ParsedHtmlForFrontend::class,
+            'target' => ParsedHtmlForFrontendMiddleware::class,
             'after' => [
                 'typo3/cms-frontend/prepare-tsfe-rendering',
             ],
@@ -36,20 +38,30 @@ return [
                 'typo3/cms-frontend/prepare-tsfe-rendering',
             ],
         ],
+        // After FE backend-user auth so Visual Editor / FormEngine sessions are recognized.
         't3planet/token/generate' => [
-            'target' => TokenGenerate::class,
+            'target' => TokenGenerateMiddleware::class,
+            'after' => [
+                'typo3/cms-frontend/backend-user-authentication',
+            ],
             'before' => [
                 'typo3/cms-frontend/page-resolver',
             ],
         ],
         't3planet/ckeditor-premium/suggestion' => [
-            'target' => Suggestions::class,
+            'target' => SuggestionsMiddleware::class,
+            'after' => [
+                'typo3/cms-frontend/backend-user-authentication',
+            ],
             'before' => [
                 'typo3/cms-frontend/page-resolver',
             ],
         ],
         't3planet/ckeditor-premium/revision-history' => [
-            'target' => RevisionHistory::class,
+            'target' => RevisionHistoryMiddleware::class,
+            'after' => [
+                'typo3/cms-frontend/backend-user-authentication',
+            ],
             'before' => [
                 'typo3/cms-frontend/page-resolver',
             ],
@@ -57,7 +69,7 @@ return [
     ],
     'backend' => [
         't3planet/threadcomment' => [
-            'target' => CommentTread::class,
+            'target' => CommentThreadMiddleware::class,
             'after' => [
                 'typo3/cms-backend/authentication',
             ],

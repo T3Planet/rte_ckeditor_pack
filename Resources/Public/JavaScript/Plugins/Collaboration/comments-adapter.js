@@ -283,7 +283,9 @@ export class CommentsAdapter extends Core.Plugin {
             },
 
             getCommentThread: async ({ threadId }) => {
-                const response = await fetch('/comments/thread/?threadId=' + encodeURIComponent(threadId), {
+                const threadUrl = '/comments/thread/?threadId=' + encodeURIComponent(threadId)
+                    + (rteId ? '&rteId=' + encodeURIComponent(rteId) : '');
+                const response = await fetch(threadUrl, {
                     credentials: 'same-origin',
                 });
                 const data = await response.json();
@@ -370,8 +372,10 @@ export class CommentsAdapter extends Core.Plugin {
                     ? data.comments.map(c => c.commentId || c).filter(Boolean)
                     : [];
                 if (commentIds.length === 0) {
+                    const threadUrl = '/comments/thread/?threadId=' + encodeURIComponent(threadId)
+                        + (rteId ? '&rteId=' + encodeURIComponent(rteId) : '');
                     const response = await fetch(
-                        '/comments/thread/?threadId=' + encodeURIComponent(threadId),
+                        threadUrl,
                         { credentials: 'same-origin' }
                     );
                     const rows = await response.json();

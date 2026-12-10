@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * This file is part of the package T3Planet/rte-ckeditor-pack.
  *
@@ -16,16 +18,15 @@ use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use T3Planet\RteCkeditorPack\Domain\Repository\CommentsRepository;
 use T3Planet\RteCkeditorPack\Utility\WorkspaceScopeUtility;
-use TYPO3\CMS\Core\Context\Context;
-use TYPO3\CMS\Core\Context\Exception\AspectNotFoundException;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 
-class CommentTread implements MiddlewareInterface
+class CommentThreadMiddleware implements MiddlewareInterface
 {
-    /** @var ResponseFactoryInterface */
-    private $responseFactory;
+    use BackendUserAuthTrait;
 
-    private $currentUser;
+    private ResponseFactoryInterface $responseFactory;
+
+    private int $currentUser = 0;
 
     protected CommentsRepository $commentRepository;
 
@@ -33,7 +34,6 @@ class CommentTread implements MiddlewareInterface
     {
         $this->responseFactory = $responseFactory;
         $this->commentRepository = GeneralUtility::makeInstance(CommentsRepository::class);
-        $this->currentUser = 0;
     }
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
@@ -57,8 +57,8 @@ class CommentTread implements MiddlewareInterface
         }
 
         // Non-RTC Comments are editorial data — require a logged-in backend user (FormEngine + VE).
-        if (!$this->hasBackendUser()) {
-            return $this->jsonErrorResponse('Backend authentication required', 401);
+        if (!$this->hasBackendUser($this->currentUser)) {
+            return $this->jsonAuthError($this->responseFactory);
         }
 
         if (str_contains($target, '/comments/thread/')) {
@@ -80,26 +80,6 @@ class CommentTread implements MiddlewareInterface
         return $handler->handle($request);
     }
 
-    private function resolveBackendUserId(): int
-    {
-        try {
-            $context = GeneralUtility::makeInstance(Context::class);
-            $userId = (int)$context->getPropertyFromAspect('backend.user', 'id');
-            if ($userId > 0) {
-                return $userId;
-            }
-        } catch (AspectNotFoundException) {
-            // Fall through to $GLOBALS['BE_USER']
-        }
-
-        return (int)($GLOBALS['BE_USER']->user['uid'] ?? 0);
-    }
-
-    private function hasBackendUser(): bool
-    {
-        return (int)$this->currentUser > 0;
-    }
-
     private function jsonErrorResponse(string $message, int $status = 400): ResponseInterface
     {
         $response = $this->responseFactory->createResponse($status)
@@ -113,32 +93,42 @@ class CommentTread implements MiddlewareInterface
         return $response;
     }
 
-    /**
-     * @param $request
-     * @return \Psr\Http\Message\MessageInterface|ResponseInterface
-     */
-    private function fetchAllComments($request)
+    private function fetchAllComments(ServerRequestInterface $request): ResponseInterface
     {
         $threadId = (string)($request->getQueryParams()['threadId'] ?? '');
         if ($threadId === '') {
             return $this->jsonErrorResponse('threadId is required', 400);
         }
 
-        $data = $this->commentRepository->fetchCommentsByThreatId(
-            $threadId,
-            WorkspaceScopeUtility::currentWorkspaceId()
-        ) ?: [];
+        $workspaceId = WorkspaceScopeUtility::currentWorkspaceId();
+        $data = $this->commentRepository->fetchCommentsByThreatId($threadId, $workspaceId) ?: [];
+
+        // Optional rteId scopes the thread to the current field (blocks cross-field IDOR).
+        $rteId = WorkspaceScopeUtility::scopeRteId((string)($request->getQueryParams()['rteId'] ?? ''), $workspaceId);
+        if ($rteId !== '' && $data !== []) {
+            $allowed = false;
+            foreach ($data as $row) {
+                $rowRteId = (string)($row['rte_id'] ?? '');
+                if ($rowRteId === $rteId || WorkspaceScopeUtility::unscopeRteId($rowRteId) === WorkspaceScopeUtility::unscopeRteId($rteId)) {
+                    $allowed = true;
+                    break;
+                }
+            }
+            if (!$allowed) {
+                return $this->jsonErrorResponse('Comment thread not found for this field', 404);
+            }
+        }
+
         $response = $this->responseFactory->createResponse()
             ->withHeader('Content-Type', 'application/json; charset=utf-8');
-        $response->getBody()->write(json_encode($data));
+        $response->getBody()->write(json_encode($data, JSON_THROW_ON_ERROR));
         return $response;
     }
 
     /**
-     * @throws AspectNotFoundException
      * @throws \JsonException
      */
-    private function updateComment($request)
+    private function updateComment(ServerRequestInterface $request): ResponseInterface
     {
         $commentId = $request->getParsedBody()['commentId'] ?? null;
         $threadId = $request->getParsedBody()['threadId'] ?? null;
@@ -176,11 +166,9 @@ class CommentTread implements MiddlewareInterface
     }
 
     /**
-     * @param $request
-     * @return \Psr\Http\Message\MessageInterface|ResponseInterface
      * @throws \JsonException
      */
-    private function deleteComment($request)
+    private function deleteComment(ServerRequestInterface $request): ResponseInterface
     {
         $commentId = $request->getQueryParams()['comment_id'] ?? null;
         $threadId = $request->getQueryParams()['thread_id'] ?? null;
@@ -216,7 +204,7 @@ class CommentTread implements MiddlewareInterface
         return $response;
     }
 
-    private function addComment($request)
+    private function addComment(ServerRequestInterface $request): ResponseInterface
     {
         try {
             $parsedBody = $request->getParsedBody();
@@ -298,27 +286,12 @@ class CommentTread implements MiddlewareInterface
 
             return $response;
         } catch (\Exception $e) {
-            $response = $this->responseFactory->createResponse(500)
-                ->withHeader('Content-Type', 'application/json; charset=utf-8');
-
-            $response->getBody()->write(json_encode(
-                [
-                    'error' => true,
-                    'message' => $e->getMessage(),
-                    'file' => $e->getFile(),
-                    'line' => $e->getLine(),
-                ],
-                JSON_THROW_ON_ERROR
-            ));
-
-            return $response;
+            return $this->jsonErrorResponse('Could not save comment', 500);
         }
     }
 
     /**
      * Archive resolved comments
-     * @param ServerRequestInterface $request
-     * @return ResponseInterface
      */
     private function archiveResolvedComments(ServerRequestInterface $request): ResponseInterface
     {
@@ -340,7 +313,7 @@ class CommentTread implements MiddlewareInterface
             }
 
             $resolvedData = json_decode($resolvedDataJson, true);
-            
+
             if (!is_array($resolvedData)) {
                 $response->getBody()->write(json_encode([
                     'status' => 'error',
@@ -354,17 +327,40 @@ class CommentTread implements MiddlewareInterface
             foreach ($resolvedData as $threadData) {
                 $threadId = $threadData['threadId'] ?? null;
                 $resolvedAt = $threadData['resolvedAt'] ?? time();
-                $resolvedBy = $threadData['resolvedBy'] ?? $this->currentUser;
+                // Always attribute resolve to the authenticated backend user (ignore client spoofing).
+                $resolvedBy = $this->currentUser;
 
-                if ($threadId) {
-                    $this->commentRepository->markThreadAsResolved(
-                        $threadId,
-                        (int)$resolvedAt,
-                        (int)$resolvedBy,
-                        $workspaceId
-                    );
-                    $archivedCount++;
+                if (!$threadId) {
+                    continue;
                 }
+
+                // Only archive threads that belong to this RTE field.
+                $threadRows = $this->commentRepository->fetchCommentsByThreatId((string)$threadId, $workspaceId) ?: [];
+                if ($threadRows === []) {
+                    continue;
+                }
+                $belongsToField = false;
+                foreach ($threadRows as $row) {
+                    $rowRteId = (string)($row['rte_id'] ?? '');
+                    if (
+                        $rowRteId === $rteId
+                        || WorkspaceScopeUtility::unscopeRteId($rowRteId) === WorkspaceScopeUtility::unscopeRteId($rteId)
+                    ) {
+                        $belongsToField = true;
+                        break;
+                    }
+                }
+                if (!$belongsToField) {
+                    continue;
+                }
+
+                $this->commentRepository->markThreadAsResolved(
+                    (string)$threadId,
+                    (int)$resolvedAt,
+                    (int)$resolvedBy,
+                    $workspaceId
+                );
+                $archivedCount++;
             }
 
             $response->getBody()->write(json_encode([
@@ -375,16 +371,7 @@ class CommentTread implements MiddlewareInterface
 
             return $response;
         } catch (\Exception $e) {
-            $response = $this->responseFactory->createResponse(500)
-                ->withHeader('Content-Type', 'application/json; charset=utf-8');
-
-            $response->getBody()->write(json_encode([
-                'error' => true,
-                'message' => $e->getMessage()
-            ], JSON_THROW_ON_ERROR));
-
-            return $response;
+            return $this->jsonErrorResponse('Could not archive comments', 500);
         }
     }
-
 }

@@ -88,14 +88,34 @@ class MentionConfigurationBuilder
             );
         }
 
-        // Only fetch backend users if no configured feed values exist
-        // Each user gets their own realName (or username if realName doesn't exist)
+        // Only fetch backend users if no configured feed values exist.
+        // Limit to enabled users the current editor may reasonably mention
+        // (admins: all enabled; others: same usergroup overlap).
         /** @var BackendUserRepository $backendUserRepository */
         $backendUserRepository = GeneralUtility::makeInstance(BackendUserRepository::class);
         $backendUsers = $backendUserRepository->findAll();
+        $currentBackendUser = $GLOBALS['BE_USER'] ?? null;
+        $isAdmin = $currentBackendUser !== null && $currentBackendUser->isAdmin();
+        $currentGroupIds = [];
+        if ($currentBackendUser !== null && is_array($currentBackendUser->userGroups ?? null)) {
+            $currentGroupIds = array_map('intval', array_keys($currentBackendUser->userGroups));
+        }
 
         foreach ($backendUsers as $backendUser) {
-            // Use realName if available, otherwise use username for that specific user
+            if (method_exists($backendUser, 'getIsDisabled') && $backendUser->getIsDisabled()) {
+                continue;
+            }
+            if (method_exists($backendUser, 'getDisable') && (int)$backendUser->getDisable() === 1) {
+                continue;
+            }
+
+            if (!$isAdmin && !$this->sharesUserGroupWithCurrent($backendUser->getUid(), $currentGroupIds)) {
+                // Always allow mentioning yourself.
+                if ((int)$backendUser->getUid() !== (int)($currentBackendUser->user['uid'] ?? 0)) {
+                    continue;
+                }
+            }
+
             $name = $backendUser->getRealName() ?: $backendUser->getUsername();
             if ($name) {
                 $mentions[] = $marker . $name;
@@ -103,6 +123,24 @@ class MentionConfigurationBuilder
         }
 
         return $mentions;
+    }
+
+    /**
+     * @param list<int> $currentGroupIds
+     */
+    private function sharesUserGroupWithCurrent(int $userId, array $currentGroupIds): bool
+    {
+        if ($currentGroupIds === [] || $userId <= 0) {
+            return false;
+        }
+
+        $record = \TYPO3\CMS\Backend\Utility\BackendUtility::getRecord('be_users', $userId, 'usergroup,disable');
+        if (!is_array($record) || (int)($record['disable'] ?? 0) === 1) {
+            return false;
+        }
+
+        $userGroupIds = GeneralUtility::intExplode(',', (string)($record['usergroup'] ?? ''), true);
+        return array_intersect($currentGroupIds, $userGroupIds) !== [];
     }
 
     private function normalizeMentionFeedValues(array|string $feed): array
@@ -123,5 +161,3 @@ class MentionConfigurationBuilder
         return $normalized;
     }
 }
-
-

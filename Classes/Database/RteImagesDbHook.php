@@ -369,11 +369,12 @@ class RteImagesDbHook
                     $this->fetchExternalImages
                     && $isBackend
                     && !str_starts_with($absoluteUrl, $siteUrl)
+                    && $this->isSafeExternalImageUrl($absoluteUrl)
                 ) {
                     // External image from another URL: in that case, fetch image, unless
                     // the feature is disabled, or we are not in backend mode.
                     //
-                    // Fetch the external image
+                    // Fetch the external image (only public http(s) hosts — block SSRF).
                     $externalFile = null;
                     try {
                         $externalFile = GeneralUtility::getUrl($absoluteUrl);
@@ -503,5 +504,14 @@ class RteImagesDbHook
                 }
             }
         }
+    }
+
+    /**
+     * Block SSRF when fetching pasted external images (private/reserved hosts, non-http schemes).
+     */
+    private function isSafeExternalImageUrl(string $url): bool
+    {
+        return GeneralUtility::makeInstance(\T3Planet\RteCkeditorPack\Service\TokenUrlValidator::class)
+            ->isSafePublicHttpUrl($url);
     }
 }

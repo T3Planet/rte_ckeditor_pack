@@ -30,6 +30,11 @@ class CommentsController
 
     public function saveCommentsAction(ServerRequestInterface $request): JsonResponse
     {
+        $userId = (int)$this->context->getPropertyFromAspect('backend.user', 'id');
+        if ($userId <= 0) {
+            return new JsonResponse(['status' => 'ERROR', 'message' => 'Backend authentication required'], 401);
+        }
+
         $body = $request->getParsedBody();
         if (!is_array($body)) {
             return new JsonResponse(['status' => 'ERROR', 'message' => 'Invalid request body'], 400);
@@ -43,8 +48,6 @@ class CommentsController
             return new JsonResponse(['status' => 'ERROR', 'message' => 'Invalid comments payload'], 400);
         }
 
-        $userId = (int)$this->context->getPropertyFromAspect('backend.user', 'id');
-
         foreach ($threadData as $thread) {
             if (!is_array($thread) || empty($thread['threadId']) || empty($thread['comments']) || !is_array($thread['comments'])) {
                 continue;
@@ -56,9 +59,8 @@ class CommentsController
 
             if ($isResolved) {
                 $resolvedAt = $this->normalizeTimestamp($thread['resolvedAt'] ?? null) ?? time();
-                $resolvedBy = isset($thread['resolvedBy'])
-                    ? (int)$thread['resolvedBy']
-                    : $userId;
+                // Always attribute resolve to the authenticated backend user.
+                $resolvedBy = $userId;
             }
 
             $threadId = (string)$thread['threadId'];
@@ -117,15 +119,36 @@ class CommentsController
      */
     public function fetchCommentsAction(ServerRequestInterface $request): JsonResponse
     {
+        $userId = (int)$this->context->getPropertyFromAspect('backend.user', 'id');
+        if ($userId <= 0) {
+            return new JsonResponse(['status' => 'ERROR', 'message' => 'Backend authentication required'], 401);
+        }
+
         $threadId = (string)($request->getQueryParams()['threadId'] ?? '');
         if ($threadId === '') {
             return new JsonResponse([]);
         }
 
-        $comments = $this->commentRepository->fetchCommentsByThreatId(
-            $threadId,
-            WorkspaceScopeUtility::currentWorkspaceId()
-        ) ?: [];
+        $workspaceId = WorkspaceScopeUtility::currentWorkspaceId();
+        $comments = $this->commentRepository->fetchCommentsByThreatId($threadId, $workspaceId) ?: [];
+
+        $rteId = WorkspaceScopeUtility::scopeRteId((string)($request->getQueryParams()['rteId'] ?? ''), $workspaceId);
+        if ($rteId !== '' && $comments !== []) {
+            $allowed = false;
+            foreach ($comments as $row) {
+                $rowRteId = (string)($row['rte_id'] ?? '');
+                if (
+                    $rowRteId === $rteId
+                    || WorkspaceScopeUtility::unscopeRteId($rowRteId) === WorkspaceScopeUtility::unscopeRteId($rteId)
+                ) {
+                    $allowed = true;
+                    break;
+                }
+            }
+            if (!$allowed) {
+                return new JsonResponse(['status' => 'ERROR', 'message' => 'Comment thread not found for this field'], 404);
+            }
+        }
 
         return new JsonResponse($comments);
     }

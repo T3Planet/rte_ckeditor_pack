@@ -3,7 +3,7 @@
     "type": "typo3-cms-extension",
     "description": "CKEditor Pack - CKEditor Pack TYPO3 extension provides a modern, integrated CKEditor build many optimized features, accessibility tools, AI assistance, and collaboration-friendly options—all without managing scattered YAML files. Built for stability and clean integration, it streamlines editing workflows and enhances TYPO3 content quality.",
     "homepage": "https://t3planet.de/ckeditor-pack",
-    "version": "3.3.0",
+    "version": "3.4.0",
     "authors": [
         {
             "name": "Team T3Planet"
@@ -21,7 +21,10 @@
     },
     "require": {
         "php": ">=8.1.0 <=8.5.99",
-        "typo3/cms-core": "^12.4.25 || ^13.4 || ^14.3"
+        "firebase/php-jwt": "^6.0",
+        "phpunit/phpunit": "^11.2",
+        "typo3/cms-core": "^14.3",
+        "typo3/testing-framework": "^9.5"
     },
     "suggest": {
         "typo3/cms-workspaces": "Enables workspace draft/publish for Pack presets, features, and toolbar groups (like pages)"
@@ -29,9 +32,7 @@
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.89.2",
         "phpstan/phpdoc-parser": "^2.3.3",
-        "phpunit/phpunit": "^10.5.58",
-        "typo3/coding-standards": "^0.9.0",
-        "typo3/testing-framework": "^8.3.1"
+        "typo3/coding-standards": "^0.9.0"
     },
     "autoload": {
         "psr-4": {
@@ -55,7 +56,15 @@
         "bin-dir": ".Build/bin",
         "lock": false,
         "sort-packages": true,
-        "vendor-dir": ".Build/vendor"
+        "vendor-dir": ".Build/vendor",
+        "audit": {
+            "block-insecure": false
+        },
+        "policy": {
+            "advisories": {
+                "block": false
+            }
+        }
     },
     "extra": {
         "typo3/cms": {

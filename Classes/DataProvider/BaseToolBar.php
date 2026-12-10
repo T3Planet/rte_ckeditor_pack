@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * This file is part of the package T3Planet/rte-ckeditor-pack.
  *
@@ -13,7 +15,7 @@ use T3Planet\RteCkeditorPack\Domain\Repository\FeatureRepository;
 use T3Planet\RteCkeditorPack\Domain\Repository\PresetRepository;
 use T3Planet\RteCkeditorPack\Domain\Repository\ToolbarGroupsRepository;
 use T3Planet\RteCkeditorPack\Service\PackRecordPersister;
-use T3Planet\RteCkeditorPack\Utility\YamlLoadrUtility;
+use T3Planet\RteCkeditorPack\Utility\YamlLoaderUtility;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Extbase\Utility\LocalizationUtility;
 
@@ -159,12 +161,12 @@ class BaseToolBar
             } else {
                 // Fallback to YAML if preset not found or toolbar_items is empty
                 $presetKey = $preset ? $preset->getPresetKey() : '';
-                $yamlLoadr = GeneralUtility::makeInstance(YamlLoadrUtility::class);
+                $yamlLoadr = GeneralUtility::makeInstance(YamlLoaderUtility::class);
                 $toolBarItemArray = $yamlLoadr->fetchToolBar($presetKey);
             }
         } else {
             // Fallback to YAML if no preset UID provided
-            $yamlLoadr = GeneralUtility::makeInstance(YamlLoadrUtility::class);
+            $yamlLoadr = GeneralUtility::makeInstance(YamlLoaderUtility::class);
             $toolBarItemArray = $yamlLoadr->fetchToolBar('');
         }
 
@@ -216,7 +218,7 @@ class BaseToolBar
         }
         
         return [
-            'activeFeaturItems' => $uniqueItems,
+            'activeFeatureItems' => $uniqueItems,
             'visibleToolBarItems' => $toolBarItemArray,
         ];
 
@@ -331,7 +333,7 @@ class BaseToolBar
         foreach ($typo3Presets as $presetKey => $presetConfig) {
             if (!isset($presetMap[$presetKey])) {
 
-                $yamlLoadr = GeneralUtility::makeInstance(YamlLoadrUtility::class);
+                $yamlLoadr = GeneralUtility::makeInstance(YamlLoaderUtility::class);
                 $toolBarItems = $yamlLoadr->fetchToolBarItems($presetKey);
                 
                 try {

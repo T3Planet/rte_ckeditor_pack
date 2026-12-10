@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * This file is part of the package T3Planet/rte-ckeditor-pack.
  *
@@ -23,21 +25,37 @@ final class AppDataEvent
     {
         $context = GeneralUtility::makeInstance(Context::class);
         $backendUserRepository = GeneralUtility::makeInstance(BackendUserRepository::class);
-        $currentUser = $context->getPropertyFromAspect('backend.user', 'id');
+        $currentUser = (int)$context->getPropertyFromAspect('backend.user', 'id');
         $backendUsers = $backendUserRepository->findAll();
-        $appData = [];
+        $appData = ['users' => []];
+
+        $currentBackendUser = $GLOBALS['BE_USER'] ?? null;
+        $isAdmin = $currentBackendUser !== null && $currentBackendUser->isAdmin();
+        $currentGroupIds = [];
+        if ($currentBackendUser !== null && is_array($currentBackendUser->userGroups ?? null)) {
+            $currentGroupIds = array_map('intval', array_keys($currentBackendUser->userGroups));
+        }
+
         if ($backendUsers) {
             foreach ($backendUsers as $backendUser) {
+                $uid = (int)$backendUser->getUid();
+                if (method_exists($backendUser, 'getDisable') && (int)$backendUser->getDisable() === 1) {
+                    continue;
+                }
+                if (!$isAdmin && $uid !== $currentUser && !$this->sharesUserGroupWithCurrent($uid, $currentGroupIds)) {
+                    continue;
+                }
+
                 $userData = [
-                    'id' => (string)$backendUser->getUid(),
+                    'id' => (string)$uid,
                     'name' => $backendUser->getRealName() ? $backendUser->getRealName() : $backendUser->getUsername(),
                 ];
 
                 // AVATAR: Add avatar URL to user data if available
-                $account = BackendUtility::getRecord('be_users', $backendUser->getUid());
+                $account = BackendUtility::getRecord('be_users', $uid);
                 if ($account && !empty($account['avatar'])) {
                     $fileRepository = GeneralUtility::makeInstance(\TYPO3\CMS\Core\Resource\FileRepository::class);
-                    $fileObjects = $fileRepository->findByRelation('be_users', 'avatar', $backendUser->getUid());
+                    $fileObjects = $fileRepository->findByRelation('be_users', 'avatar', $uid);
                     if ($fileObjects && isset($fileObjects[0]) && $fileObjects[0]->getPublicUrl()) {
                         $publicUrl = $fileObjects[0]->getPublicUrl();
                         if (PathUtility::hasProtocolAndScheme($publicUrl)) {
@@ -61,5 +79,23 @@ final class AppDataEvent
         $appData['userId'] = (string)$currentUser;
         $pageRenderer = GeneralUtility::makeInstance(PageRenderer::class);
         $pageRenderer->addInlineSetting('AppData', 'appData', $appData);
+    }
+
+    /**
+     * @param list<int> $currentGroupIds
+     */
+    private function sharesUserGroupWithCurrent(int $userId, array $currentGroupIds): bool
+    {
+        if ($currentGroupIds === [] || $userId <= 0) {
+            return false;
+        }
+
+        $record = BackendUtility::getRecord('be_users', $userId, 'usergroup,disable');
+        if (!is_array($record) || (int)($record['disable'] ?? 0) === 1) {
+            return false;
+        }
+
+        $userGroupIds = GeneralUtility::intExplode(',', (string)($record['usergroup'] ?? ''), true);
+        return array_intersect($currentGroupIds, $userGroupIds) !== [];
     }
 }

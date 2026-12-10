@@ -9,7 +9,7 @@ use T3Planet\RteCkeditorPack\Domain\Model\Preset;
 use T3Planet\RteCkeditorPack\Domain\Repository\FeatureRepository;
 use T3Planet\RteCkeditorPack\Domain\Repository\PresetRepository;
 use T3Planet\RteCkeditorPack\Utility\ConfigurationMergeUtility;
-use T3Planet\RteCkeditorPack\Utility\YamlLoadrUtility;
+use T3Planet\RteCkeditorPack\Utility\YamlLoaderUtility;
 use TYPO3\CMS\Core\Cache\CacheManager;
 use TYPO3\CMS\Core\Cache\Frontend\FrontendInterface;
 
@@ -24,7 +24,7 @@ class PresetSyncService
         protected readonly PresetRepository $presetRepository,
         protected readonly FeatureRepository $featureRepository,
         protected readonly PackRecordPersister $packRecordPersister,
-        protected readonly YamlLoadrUtility $yamlLoader,
+        protected readonly YamlLoaderUtility $yamlLoader,
         protected readonly ConfigurationMergeUtility $mergeUtility,
         CacheManager $cacheManager,
     ) {

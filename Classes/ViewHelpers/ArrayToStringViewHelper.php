@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * This file is part of the package T3Planet/rte-ckeditor-pack.
  *
@@ -13,6 +15,10 @@ use TYPO3Fluid\Fluid\Core\ViewHelper\AbstractViewHelper;
 
 class ArrayToStringViewHelper extends AbstractViewHelper
 {
+    protected $escapeChildren = false;
+
+    protected $escapeOutput = true;
+
     public function initializeArguments(): void
     {
         $this->registerArgument(
@@ -26,18 +32,15 @@ class ArrayToStringViewHelper extends AbstractViewHelper
 
     public function render(): string
     {
-        $result = '';
-
-        if ($this->arguments['input']) {
-            $input = $this->arguments['input'];
-            if (!is_array($input)) {
-                return $input;
-            }
-            return json_encode($input);
-
+        $input = $this->arguments['input'] ?? null;
+        if ($input === null || $input === '' || $input === false || $input === []) {
+            return '';
         }
-        return $result;
+        if (!is_array($input)) {
+            return (string)$input;
+        }
 
+        return (string)json_encode($input);
     }
 
 }

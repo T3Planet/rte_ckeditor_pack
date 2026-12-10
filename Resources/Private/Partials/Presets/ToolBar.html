@@ -5,7 +5,7 @@
                 <h3 class="mb-0"><f:translate key="features.drag.inactive" /></h3>
             </div>
             <div class="drag-grid grid-1">
-                <f:for each="{toolBarConfiguration.activeFeaturItems}" as="activeFeature" iteration="d">
+                <f:for each="{toolBarConfiguration.activeFeatureItems}" as="activeFeature" iteration="d">
                     <f:variable name="toolbarItemKey" value="{activeFeature.toolBar}" />
                     <f:variable name="isDraftToolbarItem" value="{draftDifferingToolbarItems.{toolbarItemKey}}" />
                     <div class="drag-item{f:if(condition: isDraftToolbarItem, then: ' is-draft-only')}">

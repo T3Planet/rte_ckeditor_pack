@@ -12,14 +12,15 @@ declare(strict_types=1);
 namespace T3Planet\RteCkeditorPack\Domain\Model;
 
 use TYPO3\CMS\Core\Utility\GeneralUtility;
+use TYPO3\CMS\Extbase\DomainObject\AbstractEntity;
 
-class ToolbarGroups extends \TYPO3\CMS\Extbase\DomainObject\AbstractEntity
+class ToolbarGroups extends AbstractEntity
 {
-    protected string $label =  '';
+    protected string $label = '';
 
-    protected string $tooltip =  '';
+    protected string $tooltip = '';
 
-    protected string $icon =  '';
+    protected string $icon = '';
 
     protected string $items = '';
 

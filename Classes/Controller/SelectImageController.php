@@ -126,6 +126,8 @@ class SelectImageController extends ElementBrowserController
 
             if ($file->isDeleted() || $file->isMissing()) {
                 $file = null;
+            } elseif (!$this->backendUserCanReadFile($file)) {
+                $file = null;
             }
         } catch (\Exception) {
             $file = null;
@@ -137,6 +139,20 @@ class SelectImageController extends ElementBrowserController
         }
 
         return $file;
+    }
+
+    private function backendUserCanReadFile(File $file): bool
+    {
+        $backendUser = $GLOBALS['BE_USER'] ?? null;
+        if ($backendUser === null) {
+            return false;
+        }
+
+        try {
+            return $file->getStorage()->checkFileActionPermission('read', $file);
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /**

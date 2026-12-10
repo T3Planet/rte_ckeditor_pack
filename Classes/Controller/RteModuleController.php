@@ -52,10 +52,6 @@ class RteModuleController extends ActionController
 
     protected PresetRepository $presetRepository;
 
-    protected $dependencyRepository;
-
-    protected $modulesRepository;
-
     protected ToolbarGroupsRepository $groupsRepository;
 
     protected PackRecordPersister $packRecordPersister;
@@ -152,7 +148,8 @@ class RteModuleController extends ActionController
             'availablePresets' => $availablePresets, // Keep for backward compatibility
             'groupedPresets' => $groupedPresets, // New grouped structure
             'activePreset' => $activePresetUid,
-            'extSettings' =>  ExtensionConfigurationUtility::getAll(),
+            'extSettings' => $this->prepareExtSettingsForView(ExtensionConfigurationUtility::getAll()),
+            'canManageExtSettings' => $this->backendUserCanManageExtSettings(),
         ], $draftUiData));
 
         $this->preparePageRenderer();
@@ -164,6 +161,20 @@ class RteModuleController extends ActionController
         $notification = [];
         $validate = true;
         $data = $this->request->getParsedBody();
+        if (!is_array($data)) {
+            $data = [];
+        }
+
+        // Secret / Cloud credentials may only be written by admin users.
+        $backendUser = $GLOBALS['BE_USER'] ?? null;
+        if ($data !== [] && (!$backendUser || !$backendUser->isAdmin())) {
+            $notification['title'] = 'ckeditorKit.operation.error';
+            $notification['message'] = 'ckeditorKit.general_settings.error.message';
+            $notification['severity'] = 2;
+            $this->notification->addFlashNotification($notification);
+            return $this->redirect('main', null, null, ['currentModule' => 'settings']);
+        }
+
         if (isset($data['tokenUrl']) && !empty($data['tokenUrl']) && filter_var($data['tokenUrl'], FILTER_VALIDATE_URL)) {
             $status = $this->validator->validateUrl($data['tokenUrl']);
             if (!$status) {
@@ -174,7 +185,7 @@ class RteModuleController extends ActionController
                 $this->notification->addFlashNotification($notification);
             }
         }
-        if($data && $validate){
+        if ($data && $validate) {
             try {
                 // Prepare configuration array - only include allowed fields from form data
                 $allowedFields = [
@@ -202,13 +213,44 @@ class RteModuleController extends ActionController
 
         $configurationManager = GeneralUtility::makeInstance(ConfigurationManager::class);
         $extSettings = $configurationManager->getConfigurationValueByPath('EXTENSIONS/rte_ckeditor_pack') ?? [];
+        if (!is_array($extSettings)) {
+            $extSettings = [];
+        }
 
         $this->moduleTemplate->assignMultiple([
-            'extSettings' => $extSettings,
+            'extSettings' => $this->prepareExtSettingsForView($extSettings),
+            'canManageExtSettings' => $this->backendUserCanManageExtSettings(),
         ]);
 
         $this->preparePageRenderer();
         return $this->moduleTemplate->renderResponse('RteModule/ExtSettings');
+    }
+
+    private function backendUserCanManageExtSettings(): bool
+    {
+        $backendUser = $GLOBALS['BE_USER'] ?? null;
+        return $backendUser !== null && $backendUser->isAdmin();
+    }
+
+    /**
+     * Never expose Cloud/license secrets to non-admin module users.
+     *
+     * @param array<string, mixed> $settings
+     * @return array<string, mixed>
+     */
+    private function prepareExtSettingsForView(array $settings): array
+    {
+        if ($this->backendUserCanManageExtSettings()) {
+            return $settings;
+        }
+
+        foreach (['licenseKey', 'accessKey', 'apiKey', 'tokenUrl'] as $secretKey) {
+            if (!empty($settings[$secretKey]) && is_string($settings[$secretKey])) {
+                $settings[$secretKey] = '********';
+            }
+        }
+
+        return $settings;
     }
 
 
@@ -611,8 +653,8 @@ class RteModuleController extends ActionController
         $presetUid = isset($request->getQueryParams()['presetUid']) && is_numeric($request->getQueryParams()['presetUid'])
             ? (int)$request->getQueryParams()['presetUid']
             : 0;
-        $activeFeaturItems = $this->baseToolBar->findEnableToolbarItems($presetUid)['activeFeaturItems'];
-        $toolBars = array_column($activeFeaturItems, 'toolBar');
+        $activeFeatureItems = $this->baseToolBar->findEnableToolbarItems($presetUid)['activeFeatureItems'];
+        $toolBars = array_column($activeFeatureItems, 'toolBar');
         $assign['toolBarItems'] = $toolBars;
         $assign['activeItems'] = implode(',', $toolBars);
         $assign['returnUrl'] = $request->getAttribute('normalizedParams')->getRequestUri();

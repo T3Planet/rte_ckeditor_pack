@@ -11,7 +11,9 @@ declare(strict_types=1);
 
 namespace T3Planet\RteCkeditorPack\Domain\Model;
 
-class Feature extends \TYPO3\CMS\Extbase\DomainObject\AbstractEntity
+use TYPO3\CMS\Extbase\DomainObject\AbstractEntity;
+
+class Feature extends AbstractEntity
 {
     protected int $presetUid = 0;
 
