@@ -199,7 +199,7 @@ jobs:
         id: step_package
         if: steps.guard.outputs.skip != 'true'
         run: |
-          git add -A Resources/Public/Contrib Resources/Public/JavaScript Classes Configuration Build/ckeditor/package.json Build/ckeditor/package-lock.json Build/ckeditor/packages.json README.md ext_emconf.php CHANGELOG.md
+          git add -A Resources/Public/Contrib Resources/Public/JavaScript Classes Configuration Build/ckeditor/package.json Build/ckeditor/package-lock.json Build/ckeditor/packages.json Build/ckeditor/rollup.config.mjs README.md ext_emconf.php CHANGELOG.md
           git diff --cached --binary > "$RUNNER_TEMP/rebuild.patch"
           ls -l "$RUNNER_TEMP/rebuild.patch"
 

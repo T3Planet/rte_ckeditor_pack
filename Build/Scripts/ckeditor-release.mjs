@@ -9,7 +9,7 @@
  *   node Build/Scripts/ckeditor-release.mjs assert-ready <target> [--base <ref>]
  *       release-ready gate, exit 1 with a list of problems:
  *        - only expected files changed against <ref> (Contrib/, JavaScript/, Classes/, Configuration/,
- *          Build/ckeditor package files, README.md, ext_emconf.php, CHANGELOG.md)
+ *          Build/ckeditor package files, rollup.config.mjs, README.md, ext_emconf.php, CHANGELOG.md)
  *        - Resources/Public/Contrib-12/ untouched
  *        - Contrib/@ckeditor/ckeditor5-utils.js and Build/ckeditor/packages.json report <target>
  *        - migration patch state consistent (ckeditorNN-adapt.patch applied iff target major >= NN)
@@ -27,7 +27,7 @@ export const ALLOWED_CHANGES = [
   /^Resources\/Public\/JavaScript\//,
   /^Classes\//,
   /^Configuration\//,
-  /^Build\/ckeditor\/(package\.json|package-lock\.json|packages\.json)$/,
+  /^Build\/ckeditor\/(package\.json|package-lock\.json|packages\.json|rollup\.config\.mjs)$/,
   /^README\.md$/,
   /^ext_emconf\.php$/,
   /^CHANGELOG\.md$/,

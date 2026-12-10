@@ -35,7 +35,7 @@ test('CHANGELOG entry is prepended and parsed back', () => {
 test('release-ready gate', () => {
   const ok = {
     target: '48.6.0', fromCk: '48.5.2', contribVersion: '48.6.0', packagesVersion: '48.6.0',
-    changedFiles: ['Resources/Public/Contrib/@ckeditor/ckeditor5-core.js', 'Build/ckeditor/package.json', 'ext_emconf.php', 'CHANGELOG.md', 'README.md'],
+    changedFiles: ['Resources/Public/Contrib/@ckeditor/ckeditor5-core.js', 'Build/ckeditor/package.json', 'Build/ckeditor/rollup.config.mjs', 'ext_emconf.php', 'CHANGELOG.md', 'README.md'],
     patches: [{ name: 'ckeditor48-adapt.patch', major: 48, applied: true }],
     baseExtVersion: '3.2.2', extVersion: '3.2.3', changelog: changelogEntry('3.2.3', '48.5.2', '48.6.0', '2026-10-15'),
   };
