@@ -1,7 +1,6 @@
 ## CKEditor 5 update: {{FROM}} -> {{TARGET}} (shared Contrib build, TYPO3 13.4 + 14.3)
 
-- Request: `{{REQUEST_ID}}`, approved on {{APPROVED_AT}} (ClickUp task {{CLICKUP_TASK}})
-- Versions: extension `{{FROM}}` -> `{{TARGET}}`; core 13.4 branch `{{V13_BRANCH}}` / release `{{V13_RELEASE}}`; core 14.3 branch `{{V14_BRANCH}}` / release `{{V14_RELEASE}}`
+- Versions: CKEditor `{{FROM}}` -> `{{TARGET}}`; core 13.4 branch `{{V13_BRANCH}}` / release `{{V13_RELEASE}}`; core 14.3 branch `{{V14_BRANCH}}` / release `{{V14_RELEASE}}`
 - CKEditor release notes: https://github.com/ckeditor/ckeditor5/releases/tag/v{{TARGET}} (check intermediate versions too)
 - Major update: **{{MAJOR}}**
 - Files changed: `Resources/Public/Contrib/**`, `Build/ckeditor/*` pins, README compatibility table

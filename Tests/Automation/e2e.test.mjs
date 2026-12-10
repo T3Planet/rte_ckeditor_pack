@@ -118,7 +118,8 @@ test('approve flow: request, rejected stranger, approval, dispatch, rebuild tran
     assert.equal(s.requests[0].status, 'pr_open'); assert.equal(s.requests[0].prUrl, 'https://example.invalid/pr/1');
     assert.equal(s.requests[0].decision.username, 'Approver'); // other fields survive CLI updates
     const { stdout: body } = await node('ckeditor-pr-body.mjs', { EXT_DIR: ROOT }, [req.id]);
-    assert.match(body, new RegExp(`https://app\\.clickup\\.com/t/${task.id}`));
+    assert.match(body, /CKEditor 5 update:/);
+    assert.doesNotMatch(body, /clickup|cursor|approved on/i);
   } finally { await cu.close(); }
 });
 

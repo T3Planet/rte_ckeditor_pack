@@ -275,15 +275,14 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token || secrets.GITHUB_TOKEN }}
           BRANCH: ${{ needs.rebuild.outputs.branch }}
           MAJOR: ${{ needs.rebuild.outputs.major }}
-          MODE: ${{ needs.rebuild.outputs.mode }}
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898208+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$BRANCH"
           git apply --index "$RUNNER_TEMP/rebuild.patch"
-          git commit -m "[TASK] Update CKEditor 5 to $TARGET_VERSION for TYPO3 13.4/14.3 (shared Contrib build)" -m "Request: $REQUEST_ID" -m "Rebuilt by: $MODE"
+          git commit -m "[TASK] Update CKEditor 5 to $TARGET_VERSION for TYPO3 13.4/14.3 (shared Contrib build)"
           node Build/Scripts/ckeditor-pr-body.mjs "$REQUEST_ID" > "$RUNNER_TEMP/pr-body.md"
-          printf '\n### Pre-PR checks (passed)\n- php -l, JavaScriptModules.php include check (13.4/14.3), validate-contrib\n- version bump + CHANGELOG, release-ready check\n- TYPO3 13.4 and 14.3 smoke install (sqlite, backend import map)\n- Rebuilt by: %s\n' "$MODE" >> "$RUNNER_TEMP/pr-body.md"
+          printf '\n### Pre-PR checks (passed)\n- php -l, JavaScriptModules.php include check (13.4/14.3), validate-contrib\n- version bump + CHANGELOG, release-ready check\n- TYPO3 13.4 and 14.3 smoke install (sqlite, backend import map)\n' >> "$RUNNER_TEMP/pr-body.md"
           git push origin "$BRANCH"
           gh label create ckeditor-update --color 1d76db --description "Automated CKEditor update" 2>/dev/null || true
           gh label create needs-manual-review --color d93f0b --description "Major update, review plugins" 2>/dev/null || true
