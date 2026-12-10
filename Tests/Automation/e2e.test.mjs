@@ -17,7 +17,7 @@ import { parseBlock } from '../../Build/Scripts/ckeditor-state.mjs';
 const run = promisify(execFile);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const FX = path.join(ROOT, 'Tests/Automation/Fixtures');
-const VIVEK = { id: 94966947, username: 'Vivek' };
+const APPROVER = { id: 94966947, username: 'Approver' };
 const STRANGER = { id: 5, username: 'Stranger' };
 const TASK = '86d4108yt';
 
@@ -34,7 +34,7 @@ async function setup() {
   const env = {
     ...process.env, EXT_DIR: ext, CLICKUP_LIST_ID: '901609568667',
     CLICKUP_API_BASE: cu.base, CLICKUP_API_TOKEN: cu.token, CLICKUP_TASK_ID: TASK,
-    CLICKUP_APPROVER_IDS: String(VIVEK.id), CLICKUP_APPROVER_NAMES: 'Vivek',
+    CLICKUP_APPROVER_IDS: String(APPROVER.id), CLICKUP_APPROVER_NAMES: 'Approver',
     CORE_VERSIONS_FILE: path.join(FX, 'core-48.json'), DISPATCH_IN_SCRIPT: '1', GH_BIN: gh,
     DRY_RUN: '0', GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '', GITHUB_REF_NAME: '',
   };
@@ -63,7 +63,7 @@ test('approve flow: request, rejected stranger, approval, dispatch, rebuild tran
     assert.equal(task.list, '901609568667');
     assert.equal(task.name, 'Update CKEditor to 48.5.2 (TYPO3 13.4/14.3)');
     assert.deepEqual(task.tags, ['ckeditor-update']);
-    assert.deepEqual(task.assignees, [VIVEK.id]);
+    assert.deepEqual(task.assignees, [APPROVER.id]);
     assert.match(task.markdown_description, /^\s+approve$/m);
     assert.match(task.markdown_description, /MAJOR UPDATE/);
     assert.match(task.markdown_description, /```ckeditor-automation\nckeditor-automation-state: \{.*\}\n```\n$/);
@@ -82,16 +82,16 @@ test('approve flow: request, rejected stranger, approval, dispatch, rebuild tran
     assert.equal(state().requests[0].status, 'awaiting');
 
     await new Promise(r => setTimeout(r, 5));
-    cu.addComment(TASK, 'approve', VIVEK); // on the old general task: ignored
+    cu.addComment(TASK, 'approve', APPROVER); // on the old general task: ignored
     const bad = cu.addComment(task.id, 'approve', STRANGER);
-    cu.addComment(task.id, 'Approve', VIVEK);
+    cu.addComment(task.id, 'Approve', APPROVER);
     await node('ckeditor-approval.mjs');
     s = state();
     assert.equal(s.requests[0].status, 'approved');
-    assert.equal(s.requests[0].decision.username, 'Vivek');
+    assert.equal(s.requests[0].decision.username, 'Approver');
     assert.ok(s.requests[0].processedCommentIds.includes(bad.id));
     assert.ok(cu.comments.some(c => c.parentId === bad.id && /not an allowed approver/.test(c.comment_text)));
-    assert.ok(cu.comments.some(c => c.taskId === task.id && /^Approved by Vivek/.test(c.comment_text)));
+    assert.ok(cu.comments.some(c => c.taskId === task.id && /^Approved by Approver/.test(c.comment_text)));
     const gh = fs.readFileSync(ghLog, 'utf8').trim().split('\n');
     assert.deepEqual(gh, [`workflow run ckeditor-rebuild.yml -f request_id=${req.id} -f target_version=48.5.2`]);
     // human text of the description is kept when the block is rewritten
@@ -116,7 +116,7 @@ test('approve flow: request, rejected stranger, approval, dispatch, rebuild tran
     await node('ckeditor-state.mjs', {}, ['status', req.id, 'pr_open', 'prUrl=https://example.invalid/pr/1']);
     s = state();
     assert.equal(s.requests[0].status, 'pr_open'); assert.equal(s.requests[0].prUrl, 'https://example.invalid/pr/1');
-    assert.equal(s.requests[0].decision.username, 'Vivek'); // other fields survive CLI updates
+    assert.equal(s.requests[0].decision.username, 'Approver'); // other fields survive CLI updates
     const { stdout: body } = await node('ckeditor-pr-body.mjs', { EXT_DIR: ROOT }, [req.id]);
     assert.match(body, new RegExp(`https://app\\.clickup\\.com/t/${task.id}`));
   } finally { await cu.close(); }
@@ -128,13 +128,13 @@ test('failed rebuild: retry with a new approve on the same task', async () => {
     await node('check-core-ckeditor.mjs');
     const req = state().requests[0];
     await new Promise(r => setTimeout(r, 5));
-    cu.addComment(req.clickupTaskId, 'approve', VIVEK);
+    cu.addComment(req.clickupTaskId, 'approve', APPROVER);
     await node('ckeditor-approval.mjs');
     await node('ckeditor-state.mjs', {}, ['status', req.id, 'failed', 'build={"failedStep":"smoke"}']);
     await node('ckeditor-approval.mjs');
     assert.equal(fs.readFileSync(ghLog, 'utf8').trim().split('\n').length, 1); // old approve not reused
     await new Promise(r => setTimeout(r, 5));
-    cu.addComment(req.clickupTaskId, 'approve', VIVEK);
+    cu.addComment(req.clickupTaskId, 'approve', APPROVER);
     await node('ckeditor-approval.mjs');
     assert.equal(state().requests[0].status, 'approved');
     assert.equal(fs.readFileSync(ghLog, 'utf8').trim().split('\n').length, 2);
@@ -158,7 +158,7 @@ test('skip flow, reminder and expiry', async () => {
 
     // skip
     assert.ok(cu.comments.some(c => c.taskId === req.clickupTaskId && /^Reminder:/.test(c.comment_text)));
-    cu.addComment(req.clickupTaskId, `skip ${req.id}`, VIVEK); // legacy form still accepted
+    cu.addComment(req.clickupTaskId, `skip ${req.id}`, APPROVER); // legacy form still accepted
     await node('ckeditor-approval.mjs');
     assert.equal(state().requests[0].status, 'skipped');
     // monitor must not ask again for a skipped version, even after the task was closed
@@ -185,7 +185,7 @@ test('legacy task without a block (created before the ClickUp state) is adopted'
     await node('check-core-ckeditor.mjs');
     assert.equal(cu.tasks.length, 1); // no duplicate
     assert.ok(parseBlock(cu.tasks[0].markdown_description)?.meta); // block added
-    cu.addComment('legacy1', 'approve', VIVEK);
+    cu.addComment('legacy1', 'approve', APPROVER);
     await node('ckeditor-approval.mjs');
     assert.equal(state().requests[0].status, 'approved');
     assert.match(fs.readFileSync(ghLog, 'utf8'), /target_version=48\.5\.2/);

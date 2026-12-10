@@ -53,7 +53,7 @@ test('release-ready gate', () => {
 test('a failed dispatch puts the same approve comment back', () => {
   const request = {
     id: 'CKE-48.6.0-20261001', status: 'approved', targetVersion: '48.6.0',
-    decision: { commentId: '9', username: 'Vivek' }, processedCommentIds: ['1', '9'], history: [],
+    decision: { commentId: '9', username: 'Approver' }, processedCommentIds: ['1', '9'], history: [],
   };
   assert.equal(revertUnstarted(request, { previousStatus: 'awaiting', commentId: '9', at: '2026-10-15T00:00:00Z' }), true);
   assert.equal(request.status, 'awaiting');
