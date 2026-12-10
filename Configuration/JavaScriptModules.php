@@ -72,7 +72,6 @@ $imports = [
         '@ckeditor/ckeditor5-upload' => 'EXT:rte_ckeditor_pack/Resources/Public/' . $contrib . '/@ckeditor/ckeditor5-upload.js',
         '@ckeditor/ckeditor5-editor-decoupled' => 'EXT:rte_ckeditor_pack/Resources/Public/' . $contrib . '/@ckeditor/ckeditor5-editor-decoupled.js',
         '@ckeditor/ckeditor5-utils' => 'EXT:rte_ckeditor_pack/Resources/Public/' . $contrib . '/@ckeditor/ckeditor5-utils.js',
-        '@ckeditor/ckeditor5-watchdog' => 'EXT:rte_ckeditor_pack/Resources/Public/' . $contrib . '/@ckeditor/ckeditor5-watchdog.js',
         '@ckeditor/ckeditor5-widget' => 'EXT:rte_ckeditor_pack/Resources/Public/' . $contrib . '/@ckeditor/ckeditor5-widget.js',
         '@ckeditor/ckeditor5-word-count' => 'EXT:rte_ckeditor_pack/Resources/Public/' . $contrib . '/@ckeditor/ckeditor5-word-count.js',
         '@ckeditor/ckeditor5-case-change' => 'EXT:rte_ckeditor_pack/Resources/Public/' . $contrib . '/@ckeditor/ckeditor5-case-change.js',
@@ -142,6 +141,7 @@ $imports = [
 // TYPO3 v12 (Contrib-12, CKEditor 47) keeps it.
 if ($contrib === 'Contrib-12') {
     $imports['imports']['@ckeditor/ckeditor5-theme-lark'] = 'EXT:rte_ckeditor_pack/Resources/Public/Contrib-12/@ckeditor/ckeditor5-theme-lark.js';
+    $imports['imports']['@ckeditor/ckeditor5-watchdog'] = 'EXT:rte_ckeditor_pack/Resources/Public/Contrib-12/@ckeditor/ckeditor5-watchdog.js';
 }
 
 // Packages shipped only in the shared CKEditor 48 build (TYPO3 v13/v14) that were not mapped before;

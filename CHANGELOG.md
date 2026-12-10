@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.4.0 - 2026-12-10
+
+- [TASK] Update the shared CKEditor 5 build (Resources/Public/Contrib, TYPO3 13.4/14.3) from 48.5.2 to 49.1.0 (CKEditor major update).
+
 ## 3.3.0 - 2026-12-07
 
 - [FEATURE] Math equations support (MathType / MathML)
