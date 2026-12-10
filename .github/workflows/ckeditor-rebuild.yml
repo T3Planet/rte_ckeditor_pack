@@ -108,17 +108,33 @@ jobs:
           (cd .agents/agents && npm ci --no-audit --no-fund)
           node .agents/agents/src/ckeditor-upgrade.mjs --target "$TARGET_VERSION" ${FROM:+--from "$FROM"} --request "$REQUEST_ID"
 
-      # The extension code changes CKEditor 48 needs are kept as a patch (idempotent; also after the agent).
+      # The extension code changes CKEditor 48 needs are kept as a patch. Idempotent:
+      # already in HEAD counts even when the agent has edited those files afterwards.
       - name: Apply CKEditor major migration patches
         id: step_migrate
         if: steps.guard.outputs.skip != 'true'
         run: |
           MAJOR_T=${TARGET_VERSION%%.*}
+          on_head() {
+            local idx rc
+            idx=$(mktemp)
+            set +e
+            GIT_INDEX_FILE="$idx" git read-tree HEAD
+            GIT_INDEX_FILE="$idx" git apply --reverse --check --cached "$1"
+            rc=$?
+            set -e
+            rm -f "$idx"
+            return "$rc"
+          }
           for p in Build/ckeditor/migrations/ckeditor*-adapt.patch; do
             [ -f "$p" ] || continue
             M=$(basename "$p" | sed -E 's/^ckeditor([0-9]+)-.*/\1/')
             [ "$MAJOR_T" -ge "$M" ] || continue
-            if git apply --reverse --check "$p" 2>/dev/null; then echo "$p already applied"; else git apply "$p" && echo "applied $p"; fi
+            if git apply --reverse --check "$p" 2>/dev/null || on_head "$p" 2>/dev/null; then
+              echo "$p already applied"
+            else
+              git apply "$p" && echo "applied $p"
+            fi
           done
 
       - name: Pin versions (npm fallback)
