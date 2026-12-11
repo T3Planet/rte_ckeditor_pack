@@ -34,6 +34,21 @@ Review the changelog of all versions released since your current installation. T
 
 Run the update on a test or staging environment, if possible. This allows you to identify any conflicts or required configuration updates safely. Always create a full database and file backup before updating the extension. This ensures you can roll back quickly in case of unexpected issues.
 
+After Updating to 3.4.0
+-----------------------
+
+Version 3.4.0 ships CKEditor 5 **49.1.0**, collaboration API hardening, and
+dual-mode ``firebase/php-jwt`` support (Composer dependency + ``Libraries/``
+for TER).
+
+* Flush caches after updating.
+* Composer: ensure ``firebase/php-jwt`` is present
+  (``composer update t3planet/rte-ckeditor-pack``).
+* TER / classic: no extra PHP library install is required.
+* Pack Cloud secrets (access key / environment ID) are administrator-only.
+* No new database columns in 3.4.0. If you skip from a version older than
+  3.3.0, also follow the 3.3.0 notes below.
+
 After Updating to 3.3.0
 -----------------------
 
