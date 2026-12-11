@@ -4,17 +4,27 @@
             <h2 class="mb-0"><f:translate key="ckeditorKit.module.settings" /></h2>
         </div>
         <div class="col">
-            <div class="form-group text-end mb-0">
-                <button type="submit" class="btn btn-primary">
-                    <core:icon identifier="actions-document-save" size="small" alternativeMarkupIdentifier="inline" />
-                    <f:translate key="features.settings.save" />
-                </button>
-            </div>
+            <f:if condition="{canManageExtSettings}">
+                <div class="form-group text-end mb-0">
+                    <button type="submit" class="btn btn-primary">
+                        <core:icon identifier="actions-document-save" size="small" alternativeMarkupIdentifier="inline" />
+                        <f:translate key="features.settings.save" />
+                    </button>
+                </div>
+            </f:if>
         </div>
     </div>
     <f:if condition="{extSettings}">
         <div class="form-section mb-2">
+            <f:if condition="{canManageExtSettings}">
+                <f:else>
+                    <p class="text-muted">
+                        <f:translate key="ckeditorKit.general_settings.admin_only" extensionName="rte_ckeditor_pack" default="Only administrators can view or change Cloud credentials." />
+                    </p>
+                </f:else>
+            </f:if>
 
+            <fieldset{f:if(condition: '{canManageExtSettings}', else: ' disabled="disabled"')}>
             <!-- License Key -->
             <div class="form-group form-group-textarea-custom">
                 <label for="licenseKey" class="form-label">
@@ -136,6 +146,7 @@
                     <small><f:format.raw>{f:translate(key: 'field.note.apiBaseUrl', extensionName: 'rte_ckeditor_pack')}</f:format.raw></small>
                 </f:if>
             </div>
+            </fieldset>
         </div>
     </f:if>
 </form>

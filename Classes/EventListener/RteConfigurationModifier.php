@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * This file is part of the package T3Planet/rte-ckeditor-pack.
  *
@@ -11,6 +13,7 @@ namespace T3Planet\RteCkeditorPack\EventListener;
 
 use TYPO3\CMS\Core\Page\PageRenderer;
 use TYPO3\CMS\Core\Cache\CacheManager;
+use TYPO3\CMS\Core\Cache\Frontend\FrontendInterface;
 use TYPO3\CMS\Core\Utility\ArrayUtility;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Backend\Utility\BackendUtility;
@@ -37,8 +40,8 @@ use TYPO3\CMS\RteCKEditor\Form\Element\Event\BeforePrepareConfigurationForEditor
 
 class RteConfigurationModifier
 {
-    protected $cache;
-    protected $pageRenderer;
+    protected FrontendInterface $cache;
+    protected PageRenderer $pageRenderer;
     protected bool $premium;
     protected string $selectedPreset;
     protected array $invisibleFeatures;
@@ -139,7 +142,7 @@ class RteConfigurationModifier
             return $configuration;
         }
 
-        $availbleItems = $configuration['toolbar']['items'] ?? [];
+        $availableItems = $configuration['toolbar']['items'] ?? [];
         $recordConfigKey = $feature->getConfigKey();
 
         if ($recordConfigKey) {
@@ -150,8 +153,8 @@ class RteConfigurationModifier
             if (isset($moduleConfiguration['is_premium']) && $moduleConfiguration['is_premium']) {
 
                 $toolBarItemArray = GeneralUtility::trimExplode(',', $toolBarItem);
-                $availbleItems = array_filter($availbleItems, 'is_string');
-                $intersection = array_intersect($toolBarItemArray, $availbleItems);
+                $availableItems = array_filter($availableItems, 'is_string');
+                $intersection = array_intersect($toolBarItemArray, $availableItems);
 
                 if ($toolBarItemArray && !$intersection) {
                     return $configuration;
@@ -165,7 +168,7 @@ class RteConfigurationModifier
                             unset($configuration['toolbar']['items'][$key]);
                         }
                     }
-                    $configuration['toolbar']['items'] =  array_values($configuration['toolbar']['items']);
+                    $configuration['toolbar']['items'] = array_values($configuration['toolbar']['items']);
                     return $configuration;
                 }
             }

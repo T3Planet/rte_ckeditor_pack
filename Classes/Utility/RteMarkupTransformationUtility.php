@@ -63,12 +63,44 @@ final class RteMarkupTransformationUtility
         return (string)preg_replace_callback(
             '/&lt;(\/?)(' . $tags . ')((?:(?!&[gl]t;).)*?)&gt;/is',
             static function (array $matches): string {
-                $attributes = html_entity_decode($matches[3], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                $attributes = self::sanitizeCollaborationMarkerAttributes(
+                    html_entity_decode($matches[3], ENT_QUOTES | ENT_HTML5, 'UTF-8')
+                );
 
                 return '<' . $matches[1] . $matches[2] . $attributes . '>';
             },
             $content
         );
+    }
+
+    /**
+     * Allow only safe collaboration marker attributes (no event handlers / javascript URLs).
+     */
+    private static function sanitizeCollaborationMarkerAttributes(string $attributeString): string
+    {
+        if (trim($attributeString) === '') {
+            return '';
+        }
+
+        $allowed = ['name', 'id', 'class', 'style'];
+        $parsed = self::parseAttributes($attributeString);
+        $parts = [];
+        foreach ($parsed as $name => $value) {
+            $isDataAttr = str_starts_with($name, 'data-');
+            if (!in_array($name, $allowed, true) && !$isDataAttr) {
+                continue;
+            }
+            if (str_starts_with($name, 'on')) {
+                continue;
+            }
+            $normalized = trim($value);
+            if (preg_match('#^\s*javascript:#i', $normalized) === 1) {
+                continue;
+            }
+            $parts[] = $name . '="' . htmlspecialchars($normalized, ENT_QUOTES, 'UTF-8') . '"';
+        }
+
+        return $parts === [] ? '' : ' ' . implode(' ', $parts);
     }
 
     /**
@@ -205,8 +237,36 @@ final class RteMarkupTransformationUtility
     private static function isAllowedHttpSrc(string $src): bool
     {
         $src = trim(html_entity_decode($src, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        if (!preg_match('#^https?://#i', $src)) {
+            return false;
+        }
 
-        return (bool)preg_match('#^https?://#i', $src);
+        return self::isAllowedEmbedHost($src);
+    }
+
+    private static function isAllowedEmbedHost(string $url): bool
+    {
+        $host = strtolower((string)(parse_url($url, PHP_URL_HOST) ?? ''));
+        if ($host === '') {
+            return false;
+        }
+
+        $allowedHosts = [
+            'youtube.com',
+            'www.youtube.com',
+            'youtube-nocookie.com',
+            'www.youtube-nocookie.com',
+            'youtu.be',
+            'player.vimeo.com',
+            'vimeo.com',
+            'www.vimeo.com',
+            'dailymotion.com',
+            'www.dailymotion.com',
+            'dai.ly',
+            'open.spotify.com',
+        ];
+
+        return in_array($host, $allowedHosts, true);
     }
 
     private static function resolveOembedUrl(string $url): string
@@ -215,7 +275,7 @@ final class RteMarkupTransformationUtility
             return '';
         }
 
-        if (preg_match('#youtube\\.com/embed/([\\w-]+)#i', $url)) {
+        if (preg_match('#youtube(?:-nocookie)?\\.com/embed/([\\w-]+)#i', $url) && self::isAllowedEmbedHost($url)) {
             return $url;
         }
 
@@ -231,7 +291,7 @@ final class RteMarkupTransformationUtility
             return 'https://www.youtube.com/embed/' . $matches[1];
         }
 
-        if (preg_match('#player\\.vimeo\\.com/video/(\\d+)#i', $url)) {
+        if (preg_match('#player\\.vimeo\\.com/video/(\\d+)#i', $url) && self::isAllowedEmbedHost($url)) {
             return $url;
         }
 
@@ -247,7 +307,8 @@ final class RteMarkupTransformationUtility
             return 'https://open.spotify.com/embed/' . ltrim($matches[2], '/');
         }
 
-        if (str_contains($url, '/embed/')) {
+        // Only allow already-embed URLs from the known host allowlist (no arbitrary /embed/).
+        if (str_contains($url, '/embed/') && self::isAllowedEmbedHost($url)) {
             return $url;
         }
 

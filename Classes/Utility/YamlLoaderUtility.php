@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * This file is part of the package T3Planet/rte-ckeditor-pack.
  *
@@ -15,7 +17,7 @@ use TYPO3\CMS\Extbase\Utility\LocalizationUtility;
 use T3Planet\RteCkeditorPack\DataProvider\ToolbarIcons;
 use TYPO3\CMS\Core\Configuration\Loader\YamlFileLoader;
 
-class YamlLoadrUtility
+class YamlLoaderUtility
 {
     public function hasRegisteredPreset(string $presetKey): bool
     {
@@ -27,47 +29,44 @@ class YamlLoadrUtility
     {
         $configuration = $this->loadConfigurationFromPreset($presetName);
 
-        if(self::getTypo3MajorVersion() === 14){
+        if (self::getTypo3MajorVersion() === 14) {
             $configuration = GeneralUtility::makeInstance(
-            \TYPO3\CMS\RteCKEditor\Configuration\CKEditor5Migrator::class,
-            $configuration
+                \TYPO3\CMS\RteCKEditor\Configuration\CKEditor5Migrator::class,
+                $configuration
             )->get();
-        } else{
+        } else {
             $configuration = GeneralUtility::makeInstance(
-            \TYPO3\CMS\Core\Configuration\CKEditor5Migrator::class,
-            $configuration
+                \TYPO3\CMS\Core\Configuration\CKEditor5Migrator::class,
+                $configuration
             )->get();
         }
 
         if (isset($configuration['editor']['config']) && isset($configuration['editor']['config']['toolbar']['items'])) {
-
             $items = $configuration['editor']['config']['toolbar']['items'];
-            if($items){
-               return implode(',',$items);
+            if ($items) {
+                return implode(',', $items);
             }
         }
         return '';
     }
 
-
     public function fetchToolBar(string $presetName): array
     {
         $activeItemArray = [];
         $configuration = $this->loadConfigurationFromPreset($presetName);
-        if(self::getTypo3MajorVersion() === 14){
+        if (self::getTypo3MajorVersion() === 14) {
             $configuration = GeneralUtility::makeInstance(
-            \TYPO3\CMS\RteCKEditor\Configuration\CKEditor5Migrator::class,
-            $configuration
+                \TYPO3\CMS\RteCKEditor\Configuration\CKEditor5Migrator::class,
+                $configuration
             )->get();
-        } else{
+        } else {
             $configuration = GeneralUtility::makeInstance(
-            \TYPO3\CMS\Core\Configuration\CKEditor5Migrator::class,
-            $configuration
+                \TYPO3\CMS\Core\Configuration\CKEditor5Migrator::class,
+                $configuration
             )->get();
         }
 
         if (isset($configuration['editor']['config']) && isset($configuration['editor']['config']['toolbar']['items'])) {
-
             $items = $configuration['editor']['config']['toolbar']['items'];
             $toolbarIcons = GeneralUtility::makeInstance(ToolbarIcons::class);
             foreach ($items as $value) {
@@ -82,12 +81,10 @@ class YamlLoadrUtility
                     'toolBar' => $value,
                     'label' => $label,
                 ];
-
             }
         }
 
         return $activeItemArray;
-
     }
 
     /**
@@ -118,19 +115,19 @@ class YamlLoadrUtility
      */
     public function loadYamlConfiguration(string $presetKey): array
     {
-        $configuration =  $this->loadConfigurationFromPreset($presetKey);
+        $configuration = $this->loadConfigurationFromPreset($presetKey);
 
-        if(self::getTypo3MajorVersion() === 14){
+        if (self::getTypo3MajorVersion() === 14) {
             return GeneralUtility::makeInstance(
-            \TYPO3\CMS\RteCKEditor\Configuration\CKEditor5Migrator::class,
-            $configuration
-            )->get();
-        } else{
-            return GeneralUtility::makeInstance(
-            \TYPO3\CMS\Core\Configuration\CKEditor5Migrator::class,
-            $configuration
+                \TYPO3\CMS\RteCKEditor\Configuration\CKEditor5Migrator::class,
+                $configuration
             )->get();
         }
+
+        return GeneralUtility::makeInstance(
+            \TYPO3\CMS\Core\Configuration\CKEditor5Migrator::class,
+            $configuration
+        )->get();
     }
 
     /**
@@ -157,7 +154,6 @@ class YamlLoadrUtility
         return $typoScriptArray;
     }
 
-
     /**
      * Get TYPO3 major version
      *
@@ -167,6 +163,4 @@ class YamlLoadrUtility
     {
         return GeneralUtility::makeInstance(Typo3Version::class)->getMajorVersion();
     }
-
-
 }

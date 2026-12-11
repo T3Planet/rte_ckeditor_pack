@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * This file is part of the package T3Planet/rte-ckeditor-pack.
  *
@@ -20,7 +22,7 @@ use TYPO3\CMS\Core\Http\StreamFactory;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Core\Utility\PathUtility;
 
-class ParsedHtmlForFrontend implements MiddlewareInterface
+class ParsedHtmlForFrontendMiddleware implements MiddlewareInterface
 {
     /**
      * @param ServerRequestInterface $request

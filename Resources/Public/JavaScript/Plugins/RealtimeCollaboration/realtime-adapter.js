@@ -48,6 +48,9 @@ class RealtimeAdapter extends Core.Plugin {
         if (!config.cloudServices.documentId) {
             config.cloudServices.documentId = channelId;
         }
+        // Append channelId to token URL so the PHP endpoint can scope JWT ACL
+        // (never issues collaboration['*']).
+        this._scopeCloudServicesTokenUrl(config, channelId);
 
         this._ensureInitialDataForRtc(config);
 
@@ -535,6 +538,30 @@ class RealtimeAdapter extends Core.Plugin {
         }
 
         return element;
+    }
+
+    /**
+     * CKEditor Cloud Services fetches tokenUrl as a string without channel context.
+     * Replace with a function that requests the same endpoint with channelId so the
+     * TYPO3 middleware can issue a channel-scoped JWT (no collaboration['*']).
+     */
+    _scopeCloudServicesTokenUrl(config, channelId) {
+        const tokenUrl = config.cloudServices?.tokenUrl;
+        if (!tokenUrl || typeof tokenUrl === 'function' || !channelId) {
+            return;
+        }
+
+        const base = String(tokenUrl);
+        config.cloudServices.tokenUrl = () => {
+            const url = new URL(base, window.location.origin);
+            url.searchParams.set('channelId', channelId);
+            return fetch(url.toString(), { credentials: 'same-origin' }).then((response) => {
+                if (!response.ok) {
+                    throw new Error('Cloud Services token request failed');
+                }
+                return response.text();
+            });
+        };
     }
 }
 

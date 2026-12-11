@@ -8,7 +8,7 @@ $EM_CONF[$_EXTKEY] = [
     'author_email' => 'ckeditor@t3planet.de',
     'author_company' => 'T3Planet',
     'state' => 'stable',
-    'version' => '3.3.0',
+    'version' => '3.4.0',
     'constraints' => [
         'depends' => [
             'php' => '8.1.0-8.5.99',
@@ -20,6 +20,8 @@ $EM_CONF[$_EXTKEY] = [
     'autoload' => [
         'psr-4' => [
             'T3Planet\\RteCkeditorPack\\' => 'Classes',
+            // Non-Composer / TER: Cloud JWT tokens (Composer uses firebase/php-jwt from Packagist)
+            'Firebase\\JWT\\' => 'Libraries/firebase/php-jwt/src',
         ],
     ],
 ];

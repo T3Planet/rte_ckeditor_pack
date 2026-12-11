@@ -106,8 +106,14 @@ trait RevisionHistoryTrait
      */
     protected function unserializeAuthors(string $authorsSerialized): array
     {
-        if (empty($authorsSerialized)) {
+        if ($authorsSerialized === '') {
             return [];
+        }
+
+        // Prefer JSON (new writes); fall back to legacy PHP serialize.
+        $fromJson = json_decode($authorsSerialized, true);
+        if (is_array($fromJson)) {
+            return $fromJson;
         }
 
         $authors = @unserialize($authorsSerialized, ['allowed_classes' => false]);
