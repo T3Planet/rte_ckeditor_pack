@@ -20,6 +20,8 @@ $EM_CONF[$_EXTKEY] = [
     'autoload' => [
         'psr-4' => [
             'T3Planet\\RteCkeditorPack\\' => 'Classes',
+            // Non-Composer / TER: Cloud JWT tokens (Composer uses firebase/php-jwt from Packagist)
+            'Firebase\\JWT\\' => 'Libraries/firebase/php-jwt/src',
         ],
     ],
 ];
