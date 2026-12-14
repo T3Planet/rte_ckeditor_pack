@@ -131,12 +131,20 @@ class RealtimeAdapter extends Core.Plugin {
             this._showLoader(this._loaderCopy);
         }
 
-        // Handle incompatible plugins
+        // Handle incompatible plugins (classic SourceEditing and SourceEditingEnhanced).
+        // Enhanced must not be loaded with RTC; force-disable is a last-resort safety net.
         const hasRTC = editor.plugins.has('RealTimeCollaborativeEditing');
-        const hasSourceEditing = editor.plugins.has('SourceEditing');
-        if (hasRTC && hasSourceEditing) {
-            console.info('The Source editing plugin is not compatible with real-time collaboration, so it has been disabled. If you need it, please contact us to discuss your use case - https://ckeditor.com/contact/');
-            editor.plugins.get('SourceEditing').forceDisabled('SourceEditing');
+        if (hasRTC) {
+            for (const pluginName of ['SourceEditing', 'SourceEditingEnhanced']) {
+                if (!editor.plugins.has(pluginName)) {
+                    continue;
+                }
+                console.info(
+                    `The ${pluginName} plugin is not compatible with real-time collaboration, so it has been disabled. `
+                    + 'If you need it, please contact us to discuss your use case - https://ckeditor.com/contact/'
+                );
+                editor.plugins.get(pluginName).forceDisabled(pluginName);
+            }
         }
 
         // Revision History containers — must be siblings of editorContainer.

@@ -372,6 +372,22 @@ class RteModuleController extends ActionController
                     $fieldData = json_encode($data['config']);
                 }
 
+                // SourceEditing / SourceEditingEnhanced cannot run with RealTimeCollaboration.
+                if (
+                    $enable
+                    && in_array($configKey, ['SourceEditing', 'SourceEditingEnhanced'], true)
+                ) {
+                    $realTimeFeature = $this->featureRepository->findByPresetUidAndConfigKey($presetUid, 'RealTimeCollaboration');
+                    if ($realTimeFeature && $realTimeFeature->isEnable()) {
+                        $enable = false;
+                        $notification[] = [
+                            'title' => 'ckeditorKit.plugin.realtime_collaboration',
+                            'message' => 'ckeditorKit.plugin.realtime_collaboration.message',
+                            'severity' => 1,
+                        ];
+                    }
+                }
+
                 if ($configKey === 'RealTimeCollaboration' && $enable) {
                     $fieldConfiguration = [];
 
@@ -384,11 +400,12 @@ class RteModuleController extends ActionController
                         $fieldConfiguration['presenceList'] = ['container' => null];
                     }
 
-                    $fieldConfiguration['removePlugins'] = ['SourceEditing'];
+                    $fieldConfiguration['removePlugins'] = ['SourceEditing', 'SourceEditingEnhanced'];
 
                     // Merge existing field data with new configuration
                     $existingFieldData = json_decode($fieldData, true) ?: [];
                     $fieldData = json_encode(array_merge($existingFieldData, $fieldConfiguration));
+                    $this->disableSourceEditingFeaturesForPreset($presetUid);
                     $notification[] = [
                         'title' => 'ckeditorKit.plugin.realtime_collaboration',
                         'message' => 'ckeditorKit.plugin.realtime_collaboration.message',
@@ -475,6 +492,7 @@ class RteModuleController extends ActionController
                 }
                 if ($moduleKey === 'RealTimeCollaboration') {
                     $updatedModules['SourceEditing'] = false;
+                    $updatedModules['SourceEditingEnhanced'] = false;
                 }
                 $updatedModules[$moduleKey] = true;
             }
@@ -529,7 +547,7 @@ class RteModuleController extends ActionController
                     if ($feature) {
                         if ($enable) {
                             // Handle special cases when enabling
-                            if ($moduleKey === 'SourceEditing') {
+                            if (in_array($moduleKey, ['SourceEditing', 'SourceEditingEnhanced'], true)) {
                                 // Check if RealTimeCollaboration is enabled for this preset
                                 $realTimeFeature = $this->featureRepository->findByPresetUidAndConfigKey($selectedPresetUid, 'RealTimeCollaboration');
                                 if ($realTimeFeature && $realTimeFeature->isEnable()) {
@@ -550,9 +568,10 @@ class RteModuleController extends ActionController
                                 if (isset($data['config']['allow']['presenceList']) && $data['config']['allow']['presenceList'] === '1') {
                                     $fieldConfiguration['presenceList'] = ['container' => null];
                                 }
-                                $fieldConfiguration['removePlugins'] = ['SourceEditing'];
+                                $fieldConfiguration['removePlugins'] = ['SourceEditing', 'SourceEditingEnhanced'];
                                 $fieldData = json_encode($fieldConfiguration);
                                 $feature->setFields($fieldData);
+                                $this->disableSourceEditingFeaturesForPreset($selectedPresetUid);
 
                                 $notification['title'] = 'ckeditorKit.plugin.realtime_collaboration';
                                 $notification['message'] = 'ckeditorKit.plugin.realtime_collaboration.message';
@@ -631,6 +650,28 @@ class RteModuleController extends ActionController
         }
 
         return false;
+    }
+
+    /**
+     * Force-disable classic and enhanced source editing when RTC is turned on.
+     */
+    private function disableSourceEditingFeaturesForPreset(int $presetUid): void
+    {
+        if ($presetUid <= 0) {
+            return;
+        }
+        foreach (['SourceEditing', 'SourceEditingEnhanced'] as $configKey) {
+            $feature = $this->featureRepository->findByPresetUidAndConfigKey($presetUid, $configKey);
+            if ($feature === null || !$feature->isEnable()) {
+                continue;
+            }
+            $this->packRecordPersister->update(
+                PackRecordPersister::TABLE_FEATURE,
+                (int)$feature->getUid(),
+                ['enable' => 0]
+            );
+            $this->baseToolBar->updateToolBar($configKey, $presetUid);
+        }
     }
 
     private function flashPersisterErrors(): void
