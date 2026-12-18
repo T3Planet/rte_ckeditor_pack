@@ -12,7 +12,7 @@
    `Update CKEditor to <version> (TYPO3 13.4/14.3)`, assigned to `CLICKUP_ASSIGNEE_IDS`
    (default: `CLICKUP_APPROVER_IDS`). One task per version, never duplicated (existing tagged tasks, open or closed, are checked first).
    If 13.4 and 14.3 use different CKEditor majors it only warns (on `CLICKUP_TASK_ID` if set, else in the run log).
-2. **Daily poller** (`ckeditor-approval-poller.yml`, 09:30 IST) reads the comments on THAT task.
+2. **Poller** (`ckeditor-approval-poller.yml`, 1st and 15th at 09:30 IST) reads the comments on THAT task.
    A one-line `approve` or `skip` (also `approve CKE-<version>-<yyyymmdd>`) from a user listed in
    `CLICKUP_APPROVER_IDS`, newer than the task, counts. Reminder after 7 days, expiry after 30 days.
    Approve starts the rebuild; skip is acknowledged on the task and the version is not asked again.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.4.0 - 2026-12-10
+
+- [TASK] Updated CKEditor 5 from 48.5.2 to 49.1.0
+- [SECURITY] Harden collaboration APIs and Cloud JWT handling
+- [BUGFIX] Block SourceEditingEnhanced with RealTimeCollaboration
+
 ## 3.3.0 - 2026-12-07
 
 - [FEATURE] Math equations support (MathType / MathML)

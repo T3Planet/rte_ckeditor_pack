@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Daily poller: reads approve/skip comments on the per-version ClickUp task the monitor created
+ * Poller (1st and 15th): reads approve/skip comments on the per-version ClickUp task the monitor created
  * (request.clickupTaskId; legacy requests without one use CLICKUP_TASK_ID).
  *
  * Rules (PLAN.md section 6.2 / 7):

@@ -748,4 +748,99 @@ class RteConfigurationModifierTest extends BaseTestCase
         self::assertStringContainsString('RestrictedEditingMode:restricted', $fingerprint);
         self::assertStringStartsWith('rtc-ws-v3', $fingerprint);
     }
+
+    #[Test]
+    public function stripSourceEditingWhenRealtimeEnabledRemovesEnhancedImportsAndToolbar(): void
+    {
+        $preset = $this->createMock(Preset::class);
+        $preset->method('getUid')->willReturn(1);
+        $this->mockedPresetRepository->method('findByUsage')->willReturn($preset);
+
+        $enabledFeature = $this->createMock(Feature::class);
+        $enabledFeature->method('isEnable')->willReturn(true);
+        $this->mockedFeatureRepository->method('findByPresetUidAndConfigKey')
+            ->willReturnCallback(
+                static fn(int $uid, string $key): ?Feature => $key === 'RealTimeCollaboration'
+                    ? $enabledFeature
+                    : null
+            );
+
+        $modifier = $this->createAccessibleModifier();
+        $configuration = [
+            'importModules' => [
+                '@t3planet/RteCkeditorPack/ckeditor5-error',
+                [
+                    'module' => '@ckeditor/ckeditor5-source-editing-enhanced',
+                    'exports' => ['SourceEditingEnhanced'],
+                ],
+                [
+                    'module' => '@ckeditor/ckeditor5-basic-styles',
+                    'exports' => ['Bold', 'Italic'],
+                ],
+                [
+                    'module' => '@ckeditor/ckeditor5-source-editing',
+                    'exports' => ['SourceEditing'],
+                ],
+            ],
+            'toolbar' => [
+                'items' => ['bold', 'sourceEditingEnhanced', 'italic', 'sourceEditing'],
+            ],
+            'removePlugins' => [],
+        ];
+
+        $result = $this->invokePrivate($modifier, 'stripSourceEditingWhenRealtimeEnabled', [$configuration]);
+
+        self::assertSame(
+            ['SourceEditing', 'SourceEditingEnhanced'],
+            $result['removePlugins']
+        );
+        self::assertSame(
+            [
+                '@t3planet/RteCkeditorPack/ckeditor5-error',
+                [
+                    'module' => '@ckeditor/ckeditor5-basic-styles',
+                    'exports' => ['Bold', 'Italic'],
+                ],
+            ],
+            $result['importModules']
+        );
+        self::assertSame(['bold', 'italic'], $result['toolbar']['items']);
+    }
+
+    #[Test]
+    public function processModuleConfigurationSkipsSourceEditingEnhancedWhenRtcEnabled(): void
+    {
+        $preset = $this->createMock(Preset::class);
+        $preset->method('getUid')->willReturn(1);
+        $this->mockedPresetRepository->method('findByUsage')->willReturn($preset);
+
+        $enabledFeature = $this->createMock(Feature::class);
+        $enabledFeature->method('isEnable')->willReturn(true);
+        $this->mockedFeatureRepository->method('findByPresetUidAndConfigKey')
+            ->willReturnCallback(
+                static fn(int $uid, string $key): ?Feature => $key === 'RealTimeCollaboration'
+                    ? $enabledFeature
+                    : null
+            );
+
+        $feature = $this->createMock(Feature::class);
+        $configuration = ['importModules' => []];
+        $moduleConfiguration = [
+            'module' => [
+                [
+                    'library' => '@ckeditor/ckeditor5-source-editing-enhanced',
+                    'exports' => 'SourceEditingEnhanced',
+                ],
+            ],
+        ];
+
+        $modifier = $this->createAccessibleModifier();
+        $result = $this->invokePrivate(
+            $modifier,
+            'processModuleConfiguration',
+            [$configuration, $moduleConfiguration, 'SourceEditingEnhanced', $feature]
+        );
+
+        self::assertSame(['importModules' => []], $result);
+    }
 }

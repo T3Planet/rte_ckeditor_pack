@@ -5,7 +5,7 @@ use TYPO3\CMS\Core\Utility\VersionNumberUtility;
 $typo3VersionArray = VersionNumberUtility::convertVersionStringToArray(VersionNumberUtility::getCurrentTypo3Version());
 
 $contrib = 'Contrib-12';
-if (version_compare($typo3VersionArray['version_main'], 12, '>')) {
+if ((int)($typo3VersionArray['version_main'] ?? 0) > 12) {
     $contrib = 'Contrib';
 }
 

@@ -1,8 +1,8 @@
 /**
  * Shared CKEditor 5 build for EXT:rte_ckeditor_pack (TYPO3 13.4 + 14.3) -> Resources/Public/Contrib/
  *
- * Adapted from TYPO3 core 13.4/14.3 Build/rollup/ckeditor.js for CKEditor 48
- * (commit 30522e4 "[TASK] Upgrade to CKEditor 5 v48"). Differences to core:
+ * Adapted from TYPO3 core 13.4/14.3 Build/rollup/ckeditor.js for CKEditor 49.
+ * Differences to core:
  *  - package list from packages.json (core list + extras the extension ships)
  *  - output directory configurable via CONTRIB_OUT_DIR (default ../../Resources/Public/Contrib)
  *  - extras bundle their third-party dependencies (browser builds); the "HEADS UP" guard applies to core packages
@@ -37,6 +37,7 @@ const allowedBareImports = [
   'color-convert',
   'color-name',
   'color-parse',
+  'fuzzysort',
 ];
 
 export default [
@@ -54,16 +55,13 @@ export default [
         {
           name: 'resolve imports',
           resolveId: (source, from) => {
-            if (from === undefined) {
-              return null; // entry point
-            }
             if (bundledDeepImports.some(prefix => source.startsWith(prefix))) {
               return null; // bundled into the importing package (as in the shipped Contrib/)
             }
             if (externalAliases[source]) {
               return { id: externalAliases[source], external: true };
             }
-            if (source.startsWith('@ckeditor/') && source.endsWith('/dist/index.js')) {
+            if (source.startsWith('@ckeditor/ckeditor5-') && source.endsWith('/dist/index.js')) {
               return { id: source.replace('/dist/index.js', ''), external: true };
             }
             if (source.startsWith('@ckeditor/') && !source.startsWith(packageName) && !source.endsWith('.svg') && !source.endsWith('.css')) {

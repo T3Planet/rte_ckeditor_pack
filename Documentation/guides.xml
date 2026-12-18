@@ -15,7 +15,7 @@
                typo3-core-preferred="13.4"
                interlink-shortcode="t3planet/rte_ckeditor_pack"
     />
-    <project title="CKEditor Pack" release="3.3.0" version="3.3.0"
+    <project title="CKEditor Pack" release="3.4.0" version="3.4.0"
              copyright="since 2025 by NITSAN // T3Planet"/>
 </guides>
 

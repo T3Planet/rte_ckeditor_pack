@@ -16,6 +16,7 @@ List of versions
    :titlesonly:
    :glob:
 
+  3.4.0/Index
   3.3.0/Index
   3.2.2/Index
   3.2.1/Index

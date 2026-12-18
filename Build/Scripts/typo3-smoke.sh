@@ -10,11 +10,19 @@ EXT_DIR=$(cd "${2:-.}" && pwd)
 WORK=${3:-$(mktemp -d)/typo3-$TYPO3_BRANCH}
 PORT=${SMOKE_PORT:-8080}
 
+# Composer 2.9 blocks every current 13.4/14.3 core release for Packagist advisories.
+# create-project installs those packages before any project config can be written, so the
+# waiver has to be in the environment for the whole install. This script only checks that
+# the extension boots.
+export COMPOSER_NO_BLOCKING=1
+
 composer create-project --no-interaction --no-progress "typo3/cms-base-distribution:^$TYPO3_BRANCH" "$WORK"
 cd "$WORK"
 composer config repositories.ext path "$EXT_DIR"
 composer config minimum-stability dev
 composer config prefer-stable true
+composer config --no-interaction audit.block-insecure false >/dev/null 2>&1 || true
+composer config --no-interaction policy.advisories.block false >/dev/null 2>&1 || true
 composer require --no-interaction --no-progress "t3planet/rte-ckeditor-pack:@dev" "typo3/cms-rte-ckeditor:^$TYPO3_BRANCH"
 
 TYPO3_SETUP_ADMIN_PASSWORD='Smoke-Test-Passw0rd!' vendor/bin/typo3 setup --no-interaction --force \

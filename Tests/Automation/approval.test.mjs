@@ -24,7 +24,7 @@ test('commentText supports rich text parts', () => assert.equal(commentText(C.ri
 
 test('valid approve from an allowed user', () => {
   const r = run([C.approve]);
-  assert.equal(r.decision.action, 'approve'); assert.equal(r.decision.commentId, '5'); assert.equal(r.decision.username, 'Vivek');
+  assert.equal(r.decision.action, 'approve'); assert.equal(r.decision.commentId, '5'); assert.equal(r.decision.username, 'Approver');
   assert.deepEqual(r.rejections, []);
 });
 

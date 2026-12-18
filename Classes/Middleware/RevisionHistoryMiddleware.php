@@ -7,6 +7,8 @@
  * LICENSE file that was distributed with this source code.
  */
 
+declare(strict_types=1);
+
 namespace T3Planet\RteCkeditorPack\Middleware;
 
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -15,15 +17,15 @@ use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use T3Planet\RteCkeditorPack\Domain\Repository\RevisionHistoryRepository;
-use TYPO3\CMS\Core\Context\Context;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 
-class RevisionHistory implements MiddlewareInterface
+class RevisionHistoryMiddleware implements MiddlewareInterface
 {
-    /** @var ResponseFactoryInterface */
-    private $responseFactory;
+    use BackendUserAuthTrait;
 
-    private $currentUser;
+    private ResponseFactoryInterface $responseFactory;
+
+    private int $currentUser = 0;
 
     protected RevisionHistoryRepository $revisionHistoryRepository;
 
@@ -31,40 +33,45 @@ class RevisionHistory implements MiddlewareInterface
     {
         $this->responseFactory = $responseFactory;
         $this->revisionHistoryRepository = GeneralUtility::makeInstance(RevisionHistoryRepository::class);
-
-        //Get Current Backend user..
-        $context = GeneralUtility::makeInstance(Context::class);
-        $this->currentUser = $context->getPropertyFromAspect('backend.user', 'id');
-
     }
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
-        $default = 1;
-        $response = '';
-        if (str_contains($request->getRequestTarget(), '/ckeditor-premium/revisions/update/')) {
-            $default = 0;
-            $response = $this->addUpdateSuggestion($request);
-        }
-        if ($default) {
+        if (!str_contains($request->getRequestTarget(), '/ckeditor-premium/revisions/update/')) {
             return $handler->handle($request);
         }
-        return $response;
+
+        $this->currentUser = $this->resolveBackendUserId();
+        if (!$this->hasBackendUser($this->currentUser)) {
+            return $this->jsonAuthError($this->responseFactory);
+        }
+
+        return $this->addUpdateSuggestion($request);
     }
 
-    private function addUpdateSuggestion($request)
+    private function addUpdateSuggestion(ServerRequestInterface $request): ResponseInterface
     {
         $paramsJson = $request->getParsedBody();
-        $revisionsData = json_decode($paramsJson['revisionsData'], true);
-        $contentId = $paramsJson['contentId'];
+        if (!is_array($paramsJson)) {
+            $paramsJson = [];
+        }
+        $revisionsDataRaw = $paramsJson['revisionsData'] ?? '[]';
+        $revisionsData = is_string($revisionsDataRaw) ? json_decode($revisionsDataRaw, true) : $revisionsDataRaw;
+        if (!is_array($revisionsData)) {
+            $revisionsData = [];
+        }
+        $contentId = (string)($paramsJson['contentId'] ?? '');
         $createdAt = time();
-        $authors = [(string)$this->currentUser];
+        $authorsJson = json_encode([(string)$this->currentUser], JSON_THROW_ON_ERROR);
         $response = $this->responseFactory->createResponse()
             ->withHeader('Content-Type', 'application/json; charset=utf-8');
         if ($revisionsData) {
             foreach ($revisionsData as $params) {
-                $name = $params['name'] ?: 'Save Content';
-                $exist = $this->revisionHistoryRepository->checkExisting($params['id']);
+                if (!is_array($params) || empty($params['id'])) {
+                    continue;
+                }
+                $name = !empty($params['name']) ? (string)$params['name'] : 'Save Content';
+                $exist = $this->revisionHistoryRepository->checkExisting((string)$params['id']);
                 if ($exist) {
                     // Don't update existing revisions - they should be immutable
                     // Only update if name changed (metadata update)
@@ -80,7 +87,7 @@ class RevisionHistory implements MiddlewareInterface
                             'previous_version' => $exist['previous_version'],
                             'current_version' => $exist['current_version'],
                         ];
-                        $this->revisionHistoryRepository->updateRevisions($params['id'], $data);
+                        $this->revisionHistoryRepository->updateRevisions((string)$params['id'], $data);
                     }
                 } else {
                     // Encode diffData for database storage
@@ -111,19 +118,20 @@ class RevisionHistory implements MiddlewareInterface
                         'attributes' => null,
                         'diff_data' => $encodedDiffData,
                         'content_id' => $contentId,
-                        'authors' => serialize($authors),
-                        'previous_version' => $params['fromVersion'],
-                        'current_version' => $params['toVersion'],
+                        'authors' => $authorsJson,
+                        'previous_version' => $params['fromVersion'] ?? null,
+                        'current_version' => $params['toVersion'] ?? null,
                     ];
                     $this->revisionHistoryRepository->saveRevision($data);
                 }
             }
         }
         if (!$revisionsData) {
-            $response->getBody()->write(json_encode([]));
+            $response->getBody()->write(json_encode([], JSON_THROW_ON_ERROR));
         } else {
-            $response->getBody()->write(json_encode($revisionsData));
+            $response->getBody()->write(json_encode($revisionsData, JSON_THROW_ON_ERROR));
         }
+
         return $response;
     }
 }

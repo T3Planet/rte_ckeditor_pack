@@ -48,6 +48,9 @@ class RealtimeAdapter extends Core.Plugin {
         if (!config.cloudServices.documentId) {
             config.cloudServices.documentId = channelId;
         }
+        // Append channelId to token URL so the PHP endpoint can scope JWT ACL
+        // (never issues collaboration['*']).
+        this._scopeCloudServicesTokenUrl(config, channelId);
 
         this._ensureInitialDataForRtc(config);
 
@@ -128,12 +131,20 @@ class RealtimeAdapter extends Core.Plugin {
             this._showLoader(this._loaderCopy);
         }
 
-        // Handle incompatible plugins
+        // Handle incompatible plugins (classic SourceEditing and SourceEditingEnhanced).
+        // Enhanced must not be loaded with RTC; force-disable is a last-resort safety net.
         const hasRTC = editor.plugins.has('RealTimeCollaborativeEditing');
-        const hasSourceEditing = editor.plugins.has('SourceEditing');
-        if (hasRTC && hasSourceEditing) {
-            console.info('The Source editing plugin is not compatible with real-time collaboration, so it has been disabled. If you need it, please contact us to discuss your use case - https://ckeditor.com/contact/');
-            editor.plugins.get('SourceEditing').forceDisabled('SourceEditing');
+        if (hasRTC) {
+            for (const pluginName of ['SourceEditing', 'SourceEditingEnhanced']) {
+                if (!editor.plugins.has(pluginName)) {
+                    continue;
+                }
+                console.info(
+                    `The ${pluginName} plugin is not compatible with real-time collaboration, so it has been disabled. `
+                    + 'If you need it, please contact us to discuss your use case - https://ckeditor.com/contact/'
+                );
+                editor.plugins.get(pluginName).forceDisabled(pluginName);
+            }
         }
 
         // Revision History containers — must be siblings of editorContainer.
@@ -535,6 +546,30 @@ class RealtimeAdapter extends Core.Plugin {
         }
 
         return element;
+    }
+
+    /**
+     * CKEditor Cloud Services fetches tokenUrl as a string without channel context.
+     * Replace with a function that requests the same endpoint with channelId so the
+     * TYPO3 middleware can issue a channel-scoped JWT (no collaboration['*']).
+     */
+    _scopeCloudServicesTokenUrl(config, channelId) {
+        const tokenUrl = config.cloudServices?.tokenUrl;
+        if (!tokenUrl || typeof tokenUrl === 'function' || !channelId) {
+            return;
+        }
+
+        const base = String(tokenUrl);
+        config.cloudServices.tokenUrl = () => {
+            const url = new URL(base, window.location.origin);
+            url.searchParams.set('channelId', channelId);
+            return fetch(url.toString(), { credentials: 'same-origin' }).then((response) => {
+                if (!response.ok) {
+                    throw new Error('Cloud Services token request failed');
+                }
+                return response.text();
+            });
+        };
     }
 }
 

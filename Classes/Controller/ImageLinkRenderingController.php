@@ -24,26 +24,11 @@ use TYPO3\CMS\Frontend\ContentObject\ContentObjectRenderer;
 use TYPO3\CMS\Core\Attribute\AsAllowedCallable;
 class ImageLinkRenderingController
 {
-    /**
-     * Same as class name
-     *
-     * @var string
-     */
-    public $prefixId = 'ImageLinkRenderingController';
+    public string $prefixId = 'ImageLinkRenderingController';
 
-    /**
-     * Path to this script relative to the extension dir
-     *
-     * @var string
-     */
-    public $scriptRelPath = 'Classes/Controller/ImageLinkRenderingController.php';
+    public string $scriptRelPath = 'Classes/Controller/ImageLinkRenderingController.php';
 
-    /**
-     * The extension key.
-     *
-     * @var string
-     */
-    public $extKey = 'rte_ckeditor_pack';
+    public string $extKey = 'rte_ckeditor_pack';
 
     protected ?ContentObjectRenderer $cObj = null;
 

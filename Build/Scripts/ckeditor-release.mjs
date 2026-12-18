@@ -9,7 +9,7 @@
  *   node Build/Scripts/ckeditor-release.mjs assert-ready <target> [--base <ref>]
  *       release-ready gate, exit 1 with a list of problems:
  *        - only expected files changed against <ref> (Contrib/, JavaScript/, Classes/, Configuration/,
- *          Build/ckeditor package files, README.md, ext_emconf.php, CHANGELOG.md)
+ *          Build/ckeditor package files, rollup.config.mjs, README.md, ext_emconf.php, CHANGELOG.md)
  *        - Resources/Public/Contrib-12/ untouched
  *        - Contrib/@ckeditor/ckeditor5-utils.js and Build/ckeditor/packages.json report <target>
  *        - migration patch state consistent (ckeditorNN-adapt.patch applied iff target major >= NN)
@@ -17,6 +17,7 @@
  * <ref> defaults to origin/HEAD's branch (env BASE_REF, else "origin/main"). EXT_DIR selects the extension root.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { versionFromJs, major, isValidVersion, isMain } from './ckeditor-lib.mjs';
@@ -26,7 +27,7 @@ export const ALLOWED_CHANGES = [
   /^Resources\/Public\/JavaScript\//,
   /^Classes\//,
   /^Configuration\//,
-  /^Build\/ckeditor\/(package\.json|package-lock\.json|packages\.json)$/,
+  /^Build\/ckeditor\/(package\.json|package-lock\.json|packages\.json|rollup\.config\.mjs)$/,
   /^README\.md$/,
   /^ext_emconf\.php$/,
   /^CHANGELOG\.md$/,
@@ -100,7 +101,21 @@ const EXT_DIR = () => path.resolve(process.env.EXT_DIR || '.');
 const git = (args, opts = {}) => execFileSync('git', args, { cwd: EXT_DIR(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts });
 const show = (ref, f) => { try { return git(['show', `${ref}:${f}`]); } catch { return null; } };
 const read = (f) => { try { return fs.readFileSync(path.join(EXT_DIR(), f), 'utf8'); } catch { return null; } };
-const applied = (patch) => { try { git(['apply', '--reverse', '--check', patch]); return true; } catch { return false; } };
+/** True when the patch is in the worktree, or already in HEAD and later edits only broke a clean reverse-apply. */
+export const patchApplied = (patch) => {
+  try { git(['apply', '--reverse', '--check', patch]); return true; } catch { /* worktree no longer matches the patch bytes */ }
+  const idx = path.join(os.tmpdir(), `cke-patch-${process.pid}-${Math.random().toString(16).slice(2)}`);
+  const env = { ...process.env, GIT_INDEX_FILE: idx };
+  try {
+    git(['read-tree', 'HEAD'], { env });
+    git(['apply', '--reverse', '--check', '--cached', patch], { env });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    fs.rmSync(idx, { force: true });
+  }
+};
 
 export function changedFiles(base) {
   const tracked = git(['diff', '--name-only', base]).split('\n');
@@ -135,7 +150,7 @@ export function main(argv = process.argv.slice(2)) {
   const patchDir = 'Build/ckeditor/migrations';
   const patches = (fs.existsSync(path.join(EXT_DIR(), patchDir)) ? fs.readdirSync(path.join(EXT_DIR(), patchDir)) : [])
     .map(n => ({ n, m: n.match(/^ckeditor(\d+)-.*\.patch$/) })).filter(x => x.m)
-    .map(({ n, m }) => ({ name: n, major: Number(m[1]), applied: applied(`${patchDir}/${n}`) }));
+    .map(({ n, m }) => ({ name: n, major: Number(m[1]), applied: patchApplied(`${patchDir}/${n}`) }));
   const problems = releaseProblems({
     target,
     changedFiles: changedFiles(base),

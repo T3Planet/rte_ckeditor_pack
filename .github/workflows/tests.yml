@@ -56,6 +56,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # bundledVersion() reads HEAD and HEAD^; PR merge checkouts need parents
+          fetch-depth: 0
 
       - uses: actions/setup-node@v6
         with:

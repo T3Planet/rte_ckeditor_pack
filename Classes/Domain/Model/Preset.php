@@ -11,9 +11,10 @@ declare(strict_types=1);
 
 namespace T3Planet\RteCkeditorPack\Domain\Model;
 
+use TYPO3\CMS\Extbase\DomainObject\AbstractEntity;
 use TYPO3\CMS\Extbase\Persistence\ObjectStorage;
 
-class Preset extends \TYPO3\CMS\Extbase\DomainObject\AbstractEntity
+class Preset extends AbstractEntity
 {
     protected string $presetKey = '';
 

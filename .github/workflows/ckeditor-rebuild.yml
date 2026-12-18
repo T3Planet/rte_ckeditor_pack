@@ -108,17 +108,33 @@ jobs:
           (cd .agents/agents && npm ci --no-audit --no-fund)
           node .agents/agents/src/ckeditor-upgrade.mjs --target "$TARGET_VERSION" ${FROM:+--from "$FROM"} --request "$REQUEST_ID"
 
-      # The extension code changes CKEditor 48 needs are kept as a patch (idempotent; also after the agent).
+      # The extension code changes CKEditor 48 needs are kept as a patch. Idempotent:
+      # already in HEAD counts even when the agent has edited those files afterwards.
       - name: Apply CKEditor major migration patches
         id: step_migrate
         if: steps.guard.outputs.skip != 'true'
         run: |
           MAJOR_T=${TARGET_VERSION%%.*}
+          on_head() {
+            local idx rc
+            idx=$(mktemp)
+            set +e
+            GIT_INDEX_FILE="$idx" git read-tree HEAD
+            GIT_INDEX_FILE="$idx" git apply --reverse --check --cached "$1"
+            rc=$?
+            set -e
+            rm -f "$idx"
+            return "$rc"
+          }
           for p in Build/ckeditor/migrations/ckeditor*-adapt.patch; do
             [ -f "$p" ] || continue
             M=$(basename "$p" | sed -E 's/^ckeditor([0-9]+)-.*/\1/')
             [ "$MAJOR_T" -ge "$M" ] || continue
-            if git apply --reverse --check "$p" 2>/dev/null; then echo "$p already applied"; else git apply "$p" && echo "applied $p"; fi
+            if git apply --reverse --check "$p" 2>/dev/null || on_head "$p" 2>/dev/null; then
+              echo "$p already applied"
+            else
+              git apply "$p" && echo "applied $p"
+            fi
           done
 
       - name: Pin versions (npm fallback)
@@ -183,7 +199,7 @@ jobs:
         id: step_package
         if: steps.guard.outputs.skip != 'true'
         run: |
-          git add -A Resources/Public/Contrib Resources/Public/JavaScript Classes Configuration Build/ckeditor/package.json Build/ckeditor/package-lock.json Build/ckeditor/packages.json README.md ext_emconf.php CHANGELOG.md
+          git add -A Resources/Public/Contrib Resources/Public/JavaScript Classes Configuration Build/ckeditor/package.json Build/ckeditor/package-lock.json Build/ckeditor/packages.json Build/ckeditor/rollup.config.mjs README.md ext_emconf.php CHANGELOG.md
           git diff --cached --binary > "$RUNNER_TEMP/rebuild.patch"
           ls -l "$RUNNER_TEMP/rebuild.patch"
 
@@ -259,15 +275,14 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token || secrets.GITHUB_TOKEN }}
           BRANCH: ${{ needs.rebuild.outputs.branch }}
           MAJOR: ${{ needs.rebuild.outputs.major }}
-          MODE: ${{ needs.rebuild.outputs.mode }}
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898208+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$BRANCH"
           git apply --index "$RUNNER_TEMP/rebuild.patch"
-          git commit -m "[TASK] Update CKEditor 5 to $TARGET_VERSION for TYPO3 13.4/14.3 (shared Contrib build)" -m "Request: $REQUEST_ID" -m "Rebuilt by: $MODE"
+          git commit -m "[TASK] Update CKEditor 5 to $TARGET_VERSION for TYPO3 13.4/14.3 (shared Contrib build)"
           node Build/Scripts/ckeditor-pr-body.mjs "$REQUEST_ID" > "$RUNNER_TEMP/pr-body.md"
-          printf '\n### Pre-PR checks (passed)\n- php -l, JavaScriptModules.php include check (13.4/14.3), validate-contrib\n- version bump + CHANGELOG, release-ready check\n- TYPO3 13.4 and 14.3 smoke install (sqlite, backend import map)\n- Rebuilt by: %s\n' "$MODE" >> "$RUNNER_TEMP/pr-body.md"
+          printf '\n### Pre-PR checks (passed)\n- php -l, JavaScriptModules.php include check (13.4/14.3), validate-contrib\n- version bump + CHANGELOG, release-ready check\n- TYPO3 13.4 and 14.3 smoke install (sqlite, backend import map)\n' >> "$RUNNER_TEMP/pr-body.md"
           git push origin "$BRANCH"
           gh label create ckeditor-update --color 1d76db --description "Automated CKEditor update" 2>/dev/null || true
           gh label create needs-manual-review --color d93f0b --description "Major update, review plugins" 2>/dev/null || true
