@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * This file is part of the package T3Planet/rte-ckeditor-pack.
  *
@@ -15,6 +17,10 @@ use TYPO3Fluid\Fluid\Core\ViewHelper\AbstractViewHelper;
 
 class UriActionViewHelper extends AbstractViewHelper
 {
+    protected $escapeChildren = false;
+
+    protected $escapeOutput = false;
+
     public function initializeArguments(): void
     {
         $this->registerArgument('route', 'string', 'return url for given route', true);
@@ -29,8 +35,7 @@ class UriActionViewHelper extends AbstractViewHelper
         }
         $arguments = $this->arguments['arguments'] ?? [];
         $uriBuilder = GeneralUtility::makeInstance(UriBuilder::class);
-        $url =  $uriBuilder->buildUriFromRoute($this->arguments['route'], $arguments);
+        $url = $uriBuilder->buildUriFromRoute($this->arguments['route'], $arguments);
         return $url->__toString();
     }
-
 }

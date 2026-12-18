@@ -7,7 +7,7 @@
 .. |extension_name| replace:: CKEditor pack
 .. |extension_key| replace:: rte_ckeditor_pack
 .. |package_name| replace:: t3planet/rte-ckeditor-pack
-.. |extension_version| replace:: 1.0.0
+.. |extension_version| replace:: 3.4.0
 .. |extension_state| replace:: stable
 .. |extension_license| replace:: GPL-2.0-or-later
 .. |extension_author| replace:: Team NITSAN // T3Planet

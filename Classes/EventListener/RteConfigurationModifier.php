@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * This file is part of the package T3Planet/rte-ckeditor-pack.
  *
@@ -11,6 +13,7 @@ namespace T3Planet\RteCkeditorPack\EventListener;
 
 use TYPO3\CMS\Core\Page\PageRenderer;
 use TYPO3\CMS\Core\Cache\CacheManager;
+use TYPO3\CMS\Core\Cache\Frontend\FrontendInterface;
 use TYPO3\CMS\Core\Utility\ArrayUtility;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Backend\Utility\BackendUtility;
@@ -37,8 +40,8 @@ use TYPO3\CMS\RteCKEditor\Form\Element\Event\BeforePrepareConfigurationForEditor
 
 class RteConfigurationModifier
 {
-    protected $cache;
-    protected $pageRenderer;
+    protected FrontendInterface $cache;
+    protected PageRenderer $pageRenderer;
     protected bool $premium;
     protected string $selectedPreset;
     protected array $invisibleFeatures;
@@ -109,6 +112,8 @@ class RteConfigurationModifier
                     $configuration = $this->processRecordConfiguration($configuration, $feature);
                 }
             }
+            // RTC hard-incompatible with SourceEditing / SourceEditingEnhanced — strip after merge.
+            $configuration = $this->stripSourceEditingWhenRealtimeEnabled($configuration);
             // Add extension settings and cache the configuration
             if (!$this->premium) {
                 $configuration['licenseKey'] = 'GPL';
@@ -139,7 +144,7 @@ class RteConfigurationModifier
             return $configuration;
         }
 
-        $availbleItems = $configuration['toolbar']['items'] ?? [];
+        $availableItems = $configuration['toolbar']['items'] ?? [];
         $recordConfigKey = $feature->getConfigKey();
 
         if ($recordConfigKey) {
@@ -150,8 +155,8 @@ class RteConfigurationModifier
             if (isset($moduleConfiguration['is_premium']) && $moduleConfiguration['is_premium']) {
 
                 $toolBarItemArray = GeneralUtility::trimExplode(',', $toolBarItem);
-                $availbleItems = array_filter($availbleItems, 'is_string');
-                $intersection = array_intersect($toolBarItemArray, $availbleItems);
+                $availableItems = array_filter($availableItems, 'is_string');
+                $intersection = array_intersect($toolBarItemArray, $availableItems);
 
                 if ($toolBarItemArray && !$intersection) {
                     return $configuration;
@@ -165,7 +170,7 @@ class RteConfigurationModifier
                             unset($configuration['toolbar']['items'][$key]);
                         }
                     }
-                    $configuration['toolbar']['items'] =  array_values($configuration['toolbar']['items']);
+                    $configuration['toolbar']['items'] = array_values($configuration['toolbar']['items']);
                     return $configuration;
                 }
             }
@@ -342,20 +347,89 @@ class RteConfigurationModifier
             }
         }
 
-        // Source editing cannot run with RTC (also remove Restricted Editing exports if present).
+        return $this->stripSourceEditingWhenRealtimeEnabled($configuration);
+    }
+
+    /**
+     * CKEditor rejects SourceEditing / SourceEditingEnhanced with realtime collaboration.
+     * removePlugins alone is not enough if importModules still loads Enhanced.
+     *
+     * @param array<string, mixed> $configuration
+     * @return array<string, mixed>
+     */
+    private function stripSourceEditingWhenRealtimeEnabled(array $configuration): array
+    {
+        if (!$this->isEnableRealTimeCollaboration()) {
+            return $configuration;
+        }
+
+        $blockedPlugins = ['SourceEditing', 'SourceEditingEnhanced'];
+        $blockedToolbar = ['sourceEditing', 'sourceEditingEnhanced'];
+
         $removePlugins = $configuration['removePlugins'] ?? [];
         if (!is_array($removePlugins)) {
             $removePlugins = GeneralUtility::trimExplode(',', (string)$removePlugins, true);
         }
-        foreach (['SourceEditing', 'SourceEditingEnhanced'] as $pluginName) {
+        foreach ($blockedPlugins as $pluginName) {
             if (!in_array($pluginName, $removePlugins, true)) {
                 $removePlugins[] = $pluginName;
             }
         }
         $configuration['removePlugins'] = $removePlugins;
 
-        return $configuration;
+        if (isset($configuration['importModules']) && is_array($configuration['importModules'])) {
+            $filtered = [];
+            foreach ($configuration['importModules'] as $importModule) {
+                if (is_string($importModule)) {
+                    if (
+                        str_contains($importModule, 'ckeditor5-source-editing-enhanced')
+                        || str_contains($importModule, 'ckeditor5-source-editing')
+                    ) {
+                        continue;
+                    }
+                    $filtered[] = $importModule;
+                    continue;
+                }
+                if (!is_array($importModule)) {
+                    continue;
+                }
+                $module = (string)($importModule['module'] ?? '');
+                if (
+                    str_contains($module, 'ckeditor5-source-editing-enhanced')
+                    || (
+                        str_contains($module, 'ckeditor5-source-editing')
+                        && !str_contains($module, 'source-editing-enhanced')
+                    )
+                ) {
+                    continue;
+                }
+                if (isset($importModule['exports']) && is_array($importModule['exports'])) {
+                    $importModule['exports'] = array_values(array_filter(
+                        $importModule['exports'],
+                        static fn ($export): bool => !in_array((string)$export, $blockedPlugins, true)
+                    ));
+                    if ($importModule['exports'] === [] && $module !== '') {
+                        continue;
+                    }
+                }
+                $filtered[] = $importModule;
+            }
+            $configuration['importModules'] = $filtered;
+        }
 
+        if (isset($configuration['toolbar']['items']) && is_array($configuration['toolbar']['items'])) {
+            $configuration['toolbar']['items'] = array_values(array_filter(
+                $configuration['toolbar']['items'],
+                static function ($item) use ($blockedToolbar): bool {
+                    if (!is_string($item)) {
+                        return true;
+                    }
+                    return !in_array($item, $blockedToolbar, true);
+                }
+            ));
+        }
+
+        return $configuration;
     }
 
     private function addImageModules(array $configuration, array $moduleConfiguration, $record): array
@@ -632,6 +706,14 @@ class RteConfigurationModifier
 
     private function processModuleConfiguration($configuration, $moduleConfiguration, $recordConfigKey, $record): array
     {
+        // Do not load source-editing plugins when RTC is already enabled for this preset.
+        if (
+            in_array($recordConfigKey, ['SourceEditing', 'SourceEditingEnhanced'], true)
+            && $this->isEnableRealTimeCollaboration()
+        ) {
+            return $configuration;
+        }
+
         if ($recordConfigKey === 'RealTimeCollaboration') {
             $this->premium = true;
             $configuration = $this->addRealTimeModules($configuration, $moduleConfiguration, $record);

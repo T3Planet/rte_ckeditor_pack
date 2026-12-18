@@ -14,7 +14,7 @@ use T3Planet\RteCkeditorPack\Service\PackRecordPersister;
 use T3Planet\RteCkeditorPack\Service\PresetSyncService;
 use T3Planet\RteCkeditorPack\Service\SyncMode;
 use T3Planet\RteCkeditorPack\Utility\ConfigurationMergeUtility;
-use T3Planet\RteCkeditorPack\Utility\YamlLoadrUtility;
+use T3Planet\RteCkeditorPack\Utility\YamlLoaderUtility;
 use TYPO3\CMS\Core\Cache\CacheManager;
 use TYPO3\CMS\Core\Cache\Frontend\FrontendInterface;
 use TYPO3\TestingFramework\Core\BaseTestCase;
@@ -30,8 +30,8 @@ final class PresetSyncServiceTest extends BaseTestCase
     /** @var PackRecordPersister&MockObject */
     private PackRecordPersister $packRecordPersister;
 
-    /** @var YamlLoadrUtility&MockObject */
-    private YamlLoadrUtility $yamlLoader;
+    /** @var YamlLoaderUtility&MockObject */
+    private YamlLoaderUtility $yamlLoader;
 
     /** @var ConfigurationMergeUtility&MockObject */
     private ConfigurationMergeUtility $mergeUtility;
@@ -48,7 +48,7 @@ final class PresetSyncServiceTest extends BaseTestCase
         $this->presetRepository = $this->createMock(PresetRepository::class);
         $this->featureRepository = $this->createMock(FeatureRepository::class);
         $this->packRecordPersister = $this->createMock(PackRecordPersister::class);
-        $this->yamlLoader = $this->createMock(YamlLoadrUtility::class);
+        $this->yamlLoader = $this->createMock(YamlLoaderUtility::class);
         $this->mergeUtility = $this->createMock(ConfigurationMergeUtility::class);
         $this->cache = $this->createMock(FrontendInterface::class);
 

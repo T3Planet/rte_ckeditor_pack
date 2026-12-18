@@ -7,6 +7,8 @@
  * LICENSE file that was distributed with this source code.
  */
 
+declare(strict_types=1);
+
 namespace T3Planet\RteCkeditorPack\Middleware;
 
 use Psr\Http\Message\ResponseFactoryInterface;
@@ -15,16 +17,15 @@ use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use T3Planet\RteCkeditorPack\Domain\Repository\SuggestionRepository;
-use TYPO3\CMS\Core\Context\Context;
-use TYPO3\CMS\Core\Context\Exception\AspectNotFoundException;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
 
-class Suggestions implements MiddlewareInterface
+class SuggestionsMiddleware implements MiddlewareInterface
 {
-    /** @var ResponseFactoryInterface */
-    private $responseFactory;
+    use BackendUserAuthTrait;
 
-    private $currentUser;
+    private ResponseFactoryInterface $responseFactory;
+
+    private int $currentUser = 0;
 
     protected SuggestionRepository $suggestionRepository;
 
@@ -32,68 +33,64 @@ class Suggestions implements MiddlewareInterface
     {
         $this->responseFactory = $responseFactory;
         $this->suggestionRepository = GeneralUtility::makeInstance(SuggestionRepository::class);
-
-        //Get Current Backend user..
-        $context = GeneralUtility::makeInstance(Context::class);
-        $this->currentUser = $context->getPropertyFromAspect('backend.user', 'id');
-
     }
 
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
-        $default = 1;
-        $response = '';
-        if (str_contains($request->getRequestTarget(), 'ckeditor_premium/suggestions/get/')) {
-            $default = 0;
-            $response = $this->fetchAllSuggestions($request);
-        }
-        if (str_contains($request->getRequestTarget(), 'ckeditor_premium/suggestions/update/')) {
-            $default = 0;
-            $response = $this->updateSuggestion($request);
-        }
+        $target = $request->getRequestTarget();
+        $isSuggestionRoute = str_contains($target, 'ckeditor_premium/suggestions/get/')
+            || str_contains($target, 'ckeditor_premium/suggestions/update/')
+            || $target === '/ckeditor_premium/suggestions/'
+            || $target === '/ckeditor_premium/suggestions';
 
-        if ($request->getRequestTarget() === '/ckeditor_premium/suggestions/' || $request->getRequestTarget() === '/ckeditor_premium/suggestions') {
-            $default = 0;
-            $response = $this->addSuggestion($request);
-        }
-        if ($default) {
+        if (!$isSuggestionRoute) {
             return $handler->handle($request);
         }
-        return $response;
+
+        $this->currentUser = $this->resolveBackendUserId();
+        if (!$this->hasBackendUser($this->currentUser)) {
+            return $this->jsonAuthError($this->responseFactory);
+        }
+
+        if (str_contains($target, 'ckeditor_premium/suggestions/get/')) {
+            return $this->fetchAllSuggestions($request);
+        }
+        if (str_contains($target, 'ckeditor_premium/suggestions/update/')) {
+            return $this->updateSuggestion($request);
+        }
+
+        return $this->addSuggestion($request);
     }
 
-    /**
-     * @param $request
-     * @return \Psr\Http\Message\MessageInterface|ResponseInterface
-     */
-    private function fetchAllSuggestions($request)
+    private function fetchAllSuggestions(ServerRequestInterface $request): ResponseInterface
     {
-        $suggestionId = $request->getQueryParams()['suggestionId'];
-        $data = $this->suggestionRepository->fetchSuggestionsById($suggestionId);
+        $suggestionId = (string)($request->getQueryParams()['suggestionId'] ?? '');
+        $data = $suggestionId !== '' ? $this->suggestionRepository->fetchSuggestionsById($suggestionId) : [];
         $response = $this->responseFactory->createResponse()
             ->withHeader('Content-Type', 'application/json; charset=utf-8');
-        $response->getBody()->write(json_encode($data));
+        $response->getBody()->write(json_encode($data, JSON_THROW_ON_ERROR));
+
         return $response;
     }
 
-    /**
-     * @throws AspectNotFoundException
-     * @throws \JsonException
-     */
-    private function updateSuggestion($request)
+    private function updateSuggestion(ServerRequestInterface $request): ResponseInterface
     {
-        $suggestionId = $request->getQueryParams()['suggestionId'];
+        $suggestionId = (string)($request->getQueryParams()['suggestionId'] ?? '');
         $reqArguments = $request->getParsedBody();
+        if (!is_array($reqArguments)) {
+            $reqArguments = [];
+        }
         $response = $this->responseFactory->createResponse()
             ->withHeader('Content-Type', 'application/json; charset=utf-8');
-        if (!$suggestionId) {
+        if ($suggestionId === '') {
             $response->getBody()->write(json_encode(
                 [
-                    'status' => 'success',
+                    'status' => 'error',
                     'message' => 'Could not update suggestion - invalid request.',
                 ],
                 JSON_THROW_ON_ERROR
             ));
+
             return $response;
         }
 
@@ -107,6 +104,7 @@ class Suggestions implements MiddlewareInterface
                 ],
                 JSON_THROW_ON_ERROR
             ));
+
             return $response;
         }
 
@@ -124,17 +122,21 @@ class Suggestions implements MiddlewareInterface
         return $response;
     }
 
-    private function addSuggestion($request)
+    private function addSuggestion(ServerRequestInterface $request): ResponseInterface
     {
         $createdAt = time();
-        $suggestionId = $request->getParsedBody()['id'] ?? null;
+        $parsedBody = $request->getParsedBody();
+        if (!is_array($parsedBody)) {
+            $parsedBody = [];
+        }
+        $suggestionId = $parsedBody['id'] ?? null;
 
         $response = $this->responseFactory->createResponse()
             ->withHeader('Content-Type', 'application/json; charset=utf-8');
 
         $authorId = $this->currentUser;
-        $type = $request->getParsedBody()['type'] ?? null;
-        $data = $request->getParsedBody()['data'] ?? null;
+        $type = $parsedBody['type'] ?? null;
+        $data = $parsedBody['data'] ?? null;
 
         /**
          * If the `original_suggestion_id` field is set, it means that this suggestion has been
@@ -144,12 +146,12 @@ class Suggestions implements MiddlewareInterface
          * suggestion, so it is required to fetch the original suggestion and assign the
          * id of the original author.
          */
-        if (!empty($request->getParsedBody()['original_suggestion_id'])) {
-            $originalSuggestion = $this->getSuggestion($request->getParsedBody()['original_suggestion_id']);
+        if (!empty($parsedBody['original_suggestion_id'])) {
+            $originalSuggestion = $this->getSuggestion((string)$parsedBody['original_suggestion_id']);
 
             if (!empty($originalSuggestion)) {
-                $authorId = $originalSuggestion['user_id'];
-                $createdAt = $originalSuggestion['created_at'];
+                $authorId = (int)$originalSuggestion['user_id'];
+                $createdAt = (int)$originalSuggestion['created_at'];
                 $type = $originalSuggestion['type'];
                 $data = $originalSuggestion['data'];
             }
@@ -171,6 +173,7 @@ class Suggestions implements MiddlewareInterface
             ],
             JSON_THROW_ON_ERROR
         ));
+
         return $response;
     }
 
@@ -178,10 +181,9 @@ class Suggestions implements MiddlewareInterface
     {
         $suggestion = $this->suggestionRepository->checkExisting($suggestionId);
         if (!empty($suggestion['data'])) {
-            $suggestion['data'] = \json_decode($suggestion['data']);
+            $suggestion['data'] = json_decode((string)$suggestion['data']);
         }
 
         return $suggestion;
     }
-
 }

@@ -9,10 +9,9 @@ Installation
 Requirements
 ============
 
-* TYPO3 v12 or v13 with composer mode enabled.
-* PHP 8.1+ (matches the TYPO3 core matrix).
-* Access to the extension root ``packages/rte_ckeditor_pack`` and the
-  ability to run composer commands.
+* TYPO3 v12.4.25+, v13.4+, or v14.3+ (see :ref:`systemrequirements`).
+* PHP 8.1 – 8.5.
+* Composer **or** classic Extension Manager / TER install (both are supported).
 
 Composer Setup
 ==============
@@ -21,10 +20,14 @@ Composer Setup
 
    .. code-block:: bash
 
-      composer config repositories.rte_ckeditor_pack path packages/rte_ckeditor_pack
-      composer require |package_name|:dev-main
+      composer require |package_name|
 
-   Adjust the version constraint to the tagged release you want to pin.
+   For a local path package during development:
+
+   .. code-block:: bash
+
+      composer config repositories.rte_ckeditor_pack path packages/rte_ckeditor_pack
+      composer require |package_name|:@dev
 
 2. Flush caches after installation:
 
@@ -32,13 +35,28 @@ Composer Setup
 
       ./vendor/bin/typo3 cache:flush
 
+Composer resolves ``firebase/php-jwt`` automatically. That library is required
+for CKEditor Cloud JWT token generation (realtime / premium Cloud features).
+
+Non-Composer / TER Setup
+========================
+
+1. Install ``|extension_key|`` from the Extension Manager (TER) or upload the
+   zip / t3x from https://extensions.typo3.org/extension/rte_ckeditor_pack/
+2. Activate the extension and flush caches.
+
+Non-Composer installs do not use Packagist. Cloud JWT support still works
+because ``firebase/php-jwt`` is shipped under ``Libraries/firebase/php-jwt`` and
+registered in ``ext_emconf.php`` autoload. No extra PHP package install is
+needed for TER sites.
+
 Activate the Extension
 ======================
 
-* Log in to the TYPO3 backend and navigate to **Extensions**.
-* Search for *Richtext Collaborators* and activate it if it is not auto-enabled by
-  composer mode.
-* Confirm that the dashboard module becomes available under **RTE CKEditor**.
+* Log in to the TYPO3 backend and open **Extensions**.
+* Search for *CKEditor Pack* (``|extension_key|``) and activate it if it is not
+  already enabled.
+* Confirm that the module is available under **Admin Tools** / **RTE CKEditor**.
 
 Add TypoScript or Site Set
 ==========================
@@ -96,4 +114,6 @@ Post-Install Checklist
 * Ensure CKEditor instances pick up the packaged presets.
 * Check browser console to confirm JavaScript modules from
   ``EXT:|extension_key|/Resources/Public/JavaScript`` load correctly.
-
+* If you use CKEditor Cloud (license / environment / access key in Pack
+  settings), confirm token requests succeed for a logged-in backend user.
+  Settings secrets are editable by administrators only.

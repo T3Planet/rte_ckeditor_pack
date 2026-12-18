@@ -1,0 +1,13 @@
+parameters:
+  level: 5
+  paths:
+    - Classes
+  excludePaths:
+    - Resources/Public/Contrib
+    - Resources/Public/Contrib-12
+  bootstrapFiles:
+    - Build/phpstan-bootstrap.php
+  parallel:
+    maximumNumberOfProcesses: 4
+  tmpDir: .Build/phpstan
+  treatPhpDocTypesAsCertain: false
