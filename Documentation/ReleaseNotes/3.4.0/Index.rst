@@ -8,13 +8,10 @@
 
 Here is the list of features and updates introduced in this release: ::
 
- 10-12-2026 [TASK] Updated shared CKEditor 5 Contrib build from 48.5.2 to 49.1.0
- 10-12-2026 [SECURITY] Require backend authentication on collaboration middlewares
- 10-12-2026 [SECURITY] Scope Cloud JWTs by channel; lock settings secrets to admins
- 10-12-2026 [SECURITY] Harden token URL / iframe / SSRF and collaboration sanitize paths
- 10-12-2026 [BUGFIX] Vendor firebase/php-jwt under Libraries for non-Composer TER installs
- 10-12-2026 [TASK] Align CGL tooling, middleware naming, and declare firebase/php-jwt for Composer
- 10-12-2026 [RELEASE] Released v3.4.0 minor version
+ 10-12-2026 [TASK] Updated CKEditor 5 from 48.5.2 to 49.1.0
+ 10-12-2026 [SECURITY] Harden collaboration APIs and Cloud JWT handling
+ 10-12-2026 [BUGFIX] Block SourceEditingEnhanced with RealTimeCollaboration
+ 10-12-2026 [RELEASE] Released v3.4.0 stable version
 
 Upgrade notes
 =============

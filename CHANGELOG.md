@@ -2,12 +2,9 @@
 
 ## 3.4.0 - 2026-12-10
 
-- [TASK] Update the shared CKEditor 5 build (Resources/Public/Contrib, TYPO3 13.4/14.3) from 48.5.2 to 49.1.0 (CKEditor major update).
-- [SECURITY] Require backend authentication on collaboration middlewares; scope Cloud JWTs by channel; lock settings secrets to admins; harden token URL / iframe / SSRF and sanitize paths.
-- [BUGFIX] Vendor `firebase/php-jwt` under `Libraries/` and register it in `ext_emconf.php` so Cloud JWT works for non-Composer / TER installs (Composer still uses Packagist).
-- [BUGFIX] Block SourceEditingEnhanced with RealTimeCollaboration (strip importModules/toolbar, Pack mutual exclusion, RealtimeAdapter guard).
-- [TASK] Align CGL tooling and middleware naming; declare `firebase/php-jwt` in `composer.json` for Composer mode.
-- [DOC] Document Composer and TER install paths, system requirements for JWT, and 3.4.0 release / upgrade notes.
+- [TASK] Updated CKEditor 5 from 48.5.2 to 49.1.0
+- [SECURITY] Harden collaboration APIs and Cloud JWT handling
+- [BUGFIX] Block SourceEditingEnhanced with RealTimeCollaboration
 
 ## 3.3.0 - 2026-12-07
 
