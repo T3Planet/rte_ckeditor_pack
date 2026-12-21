@@ -60,7 +60,7 @@ jobs:
           # bundledVersion() reads HEAD and HEAD^; PR merge checkouts need parents
           fetch-depth: 0
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
 
