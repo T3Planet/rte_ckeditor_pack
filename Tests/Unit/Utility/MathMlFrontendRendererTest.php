@@ -87,4 +87,202 @@ final class MathMlFrontendRendererTest extends TestCase
         self::assertStringContainsString('<mi>x</mi>', $result);
         self::assertStringNotContainsString('«math', $result);
     }
+
+    public function testEntityEncodedBranchStripsDisallowedElements(): void
+    {
+        $renderer = new MathMlFrontendRenderer();
+        $cases = [
+            '&lt;math&gt;&lt;span data-repro="b1"&gt;hello&lt;/span&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;/math&gt;' => '<span',
+            '&lt;math&gt;&lt;img src="x" alt="y" /&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;/math&gt;' => '<img',
+            '&lt;math&gt;&lt;script&gt;noop()&lt;/script&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;/math&gt;' => '<script',
+            '&lt;math&gt;&lt;svg&gt;&lt;foreignObject&gt;&lt;div&gt;x&lt;/div&gt;&lt;/foreignObject&gt;&lt;/svg&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;/math&gt;' => '<svg',
+            '&lt;math&gt;&lt;iframe src="https://example.invalid"&gt;&lt;/iframe&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;/math&gt;' => '<iframe',
+            '&lt;math&gt;&lt;a href="https://example.invalid"&gt;link&lt;/a&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;/math&gt;' => '<a',
+            '&lt;math&gt;&lt;style&gt;body{}&lt;/style&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;/math&gt;' => '<style',
+            '&lt;math&gt;&lt;semantics&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;annotation-xml encoding="text/html"&gt;&lt;span&gt;h&lt;/span&gt;&lt;/annotation-xml&gt;&lt;/semantics&gt;&lt;/math&gt;' => 'annotation-xml',
+        ];
+
+        foreach ($cases as $input => $forbidden) {
+            $result = $renderer->process($input);
+            self::assertStringNotContainsString($forbidden, strtolower($result), 'Forbidden markup leaked for: ' . $input);
+            self::assertStringContainsString('<mi>x</mi>', $result);
+        }
+    }
+
+    public function testGuillemetBranchStripsDisallowedElements(): void
+    {
+        $renderer = new MathMlFrontendRenderer();
+        $cases = [
+            '«math»«span data-repro=¨b2¨»hello«/span»«mi»x«/mi»«/math»' => '<span',
+            '«math»«img src=¨x¨ alt=¨y¨ /»«mi»x«/mi»«/math»' => '<img',
+            '«math»«script»noop()«/script»«mi»x«/mi»«/math»' => '<script',
+            '«math»«svg»«foreignObject»«div»x«/div»«/foreignObject»«/svg»«mi»x«/mi»«/math»' => '<svg',
+            '«math»«iframe src=¨https://example.invalid¨»«/iframe»«mi»x«/mi»«/math»' => '<iframe',
+            '«math»«a href=¨https://example.invalid¨»link«/a»«mi»x«/mi»«/math»' => '<a',
+            '«math»«style»body{}«/style»«mi»x«/mi»«/math»' => '<style',
+            '«math»«semantics»«mi»x«/mi»«annotation-xml encoding=¨text/html¨»«span»h«/span»«/annotation-xml»«/semantics»«/math»' => 'annotation-xml',
+        ];
+
+        foreach ($cases as $input => $forbidden) {
+            $result = $renderer->process($input);
+            self::assertStringNotContainsString($forbidden, strtolower($result), 'Forbidden markup leaked for: ' . $input);
+            self::assertStringContainsString('<mi>x</mi>', $result);
+        }
+    }
+
+    public function testRawMathBranchStripsDisallowedElements(): void
+    {
+        $renderer = new MathMlFrontendRenderer();
+        $input = '<p>Text</p><math><span data-repro="raw">bad</span><img src="x" alt="y" /><annotation-xml encoding="text/html"><p>h</p></annotation-xml><mi>x</mi></math>';
+        $result = $renderer->process($input);
+
+        self::assertStringNotContainsString('<span', $result);
+        self::assertStringNotContainsString('<img', $result);
+        self::assertStringNotContainsString('annotation-xml', $result);
+        self::assertStringContainsString('<mi>x</mi>', $result);
+    }
+
+    public function testDisallowedAttributesStrippedAcrossAllBranches(): void
+    {
+        $renderer = new MathMlFrontendRenderer();
+        $inputs = [
+            '&lt;math onclick="noop" style="color:red" href="javascript:noop" data-test="x"&gt;&lt;mi onerror="noop" src="data:text/plain,x"&gt;x&lt;/mi&gt;&lt;/math&gt;',
+            '«math onclick=¨noop¨ style=¨color:red¨ href=¨javascript:noop¨ data-test=¨x¨»«mi onerror=`noop` src=`data:text/plain,x`»x«/mi»«/math»',
+            '<math onclick="noop" style="color:red" href="javascript:noop" data-test="x"><mi onerror="noop" src="data:text/plain,x" alttext="javascript:noop">x</mi></math>',
+        ];
+
+        foreach ($inputs as $input) {
+            $result = $renderer->process($input);
+            self::assertStringNotContainsString('onclick', $result);
+            self::assertStringNotContainsString('onerror', $result);
+            self::assertStringNotContainsString('style=', $result);
+            self::assertStringNotContainsString('href=', $result);
+            self::assertStringNotContainsString('src=', $result);
+            self::assertStringNotContainsString('data-test', $result);
+            self::assertStringNotContainsString('javascript:', strtolower($result));
+            self::assertStringNotContainsString('data:text', strtolower($result));
+            self::assertStringContainsString('<mi>x</mi>', $result);
+        }
+    }
+
+    public function testDoctypeAndEntityDeclarationsFailClosed(): void
+    {
+        $renderer = new MathMlFrontendRenderer();
+        $doctype = '&lt;math&gt;&lt;!DOCTYPE math [&lt;!ENTITY x "y"&gt;]&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;/math&gt;';
+        $result = $renderer->process($doctype);
+
+        self::assertStringNotContainsString('<math', $result);
+        self::assertStringContainsString('&lt;math&gt;', $result);
+    }
+
+    public function testMalformedXmlFailsClosedInBothBranches(): void
+    {
+        $renderer = new MathMlFrontendRenderer();
+
+        $malformedB1 = '&lt;math&gt;&lt;span data-repro=b1&gt;hello&lt;/span&gt;&lt;/math&gt;';
+        $resB1 = $renderer->process($malformedB1);
+        self::assertStringNotContainsString('<math', $resB1);
+        self::assertStringNotContainsString('<span', $resB1);
+        self::assertStringContainsString('&lt;math&gt;', $resB1);
+
+        $malformedB2 = '«math»«span data-repro=b2»hello«/span»«/math»';
+        $resB2 = $renderer->process($malformedB2);
+        self::assertStringNotContainsString('<math', $resB2);
+        self::assertStringNotContainsString('<span', $resB2);
+        self::assertStringContainsString('&lt;math&gt;', $resB2);
+    }
+
+    public function testProtectedContextsStayUntouched(): void
+    {
+        $renderer = new MathMlFrontendRenderer();
+
+        $cases = [
+            '<textarea>&lt;math&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;/math&gt;</textarea>',
+            '<script>const s = "«math»«mi»x«/mi»«/math»";<\/script>',
+            '<style>/* «math»«mi»x«/mi»«/math» */</style>',
+            '<title>&lt;math&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;/math&gt;</title>',
+            '<!-- «math»«mi»x«/mi»«/math» -->',
+            '<div data-expr="a > b" data-mathml="«math»«mi»x«/mi»«/math»">ok</div>',
+        ];
+
+        foreach ($cases as $input) {
+            self::assertSame($input, $renderer->process($input), 'Protected context was modified: ' . $input);
+        }
+    }
+
+    public function testBackendPreviewSanitizesDisallowedMarkupBeforeWirisUrl(): void
+    {
+        $renderer = new MathMlFrontendRenderer();
+        $html = '<p>Preview</p>&lt;math onclick="noop"&gt;&lt;span data-repro="b1"&gt;bad&lt;/span&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;/math&gt;';
+        $result = $renderer->prepareForBackendPreview($html);
+
+        self::assertStringContainsString('Wirisformula', $result);
+        self::assertStringNotContainsString('onclick', $result);
+        self::assertStringNotContainsString('data-repro', $result);
+        self::assertStringNotContainsString('bad', $result);
+        self::assertStringContainsString('mml=%3Cmath%3E%3Cmi%3Ex%3C%2Fmi%3E%3C%2Fmath%3E', $result);
+    }
+
+    public function testProcessIsMarkedAsAllowedCallableForTypo3UserFunc(): void
+    {
+        $method = new \ReflectionMethod(MathMlFrontendRenderer::class, 'process');
+        $names = array_map(static fn (\ReflectionAttribute $a): string => $a->getName(), $method->getAttributes());
+        self::assertContains('TYPO3\\CMS\\Core\\Attribute\\AsAllowedCallable', $names);
+    }
+
+    public function testProcessIsIdempotentAndKeepsSanitizedOutput(): void
+    {
+        $renderer = new MathMlFrontendRenderer();
+        $inputs = [
+            '<math><mfrac><mi>a</mi><mi>b</mi></mfrac></math>',
+            '&lt;math&gt;&lt;msup&gt;&lt;mi mathvariant="bold"&gt;x&lt;/mi&gt;&lt;mn&gt;2&lt;/mn&gt;&lt;/msup&gt;&lt;/math&gt;',
+            '«math class=¨wrs_chemistry¨»«msub»«mi»H«/mi»«mn»2«/mn»«/msub»«mi»O«/mi»«/math»',
+            '<math><span data-repro="twice">bad</span><mi>x</mi></math>',
+        ];
+        foreach ($inputs as $input) {
+            $once = $renderer->process($input);
+            $twice = $renderer->process($once);
+            self::assertSame($twice, $renderer->process($twice), 'Repeated processing changed output for: ' . $input);
+            self::assertSame(self::canonicalAttributes($once), self::canonicalAttributes($twice), 'Second pass changed output for: ' . $input);
+            self::assertStringNotContainsString('data-repro', $once);
+        }
+    }
+
+    public function testPrefixedMathMlIsNormalizedWithoutPrefixedChildren(): void
+    {
+        $renderer = new MathMlFrontendRenderer();
+        $result = $renderer->process('<m:math xmlns:m="http://www.w3.org/1998/Math/MathML"><svg:script xmlns:svg="http://www.w3.org/2000/svg">x</svg:script><m:mi>z</m:mi></m:math>');
+        self::assertStringNotContainsString('script', strtolower($result));
+        self::assertStringNotContainsString('<m:', $result);
+        self::assertStringContainsString('<mi>z</mi>', $result);
+
+        $foreign = $renderer->sanitizeMathMlFragment('<math xmlns="http://www.w3.org/2000/svg"><mi>x</mi></math>');
+        self::assertStringNotContainsString('<math', $foreign);
+    }
+
+    public function testUppercaseProtectedContextsStayUntouched(): void
+    {
+        $renderer = new MathMlFrontendRenderer();
+        $cases = [
+            '<TEXTAREA>&lt;math&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;/math&gt;</TEXTAREA>',
+            '<SCRIPT>var s = \'«math»«mi»x«/mi»«/math»\';<\/SCRIPT>',
+            '<img class="Wirisformula" DATA-MATHML="&lt;math&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;/math&gt;" alt="x" />',
+            "<div title='a > b' data-mathml='«math»«mi»x«/mi»«/math»'>t</div>",
+            '<!-- <math><mi>x</mi></math> -->',
+        ];
+        foreach ($cases as $input) {
+            self::assertSame($input, $renderer->process($input), 'Protected context was modified: ' . $input);
+        }
+    }
+
+    /** Sort attributes of each tag so attribute order does not affect comparison. */
+    private static function canonicalAttributes(string $html): string
+    {
+        return preg_replace_callback('/<([a-z]+)((?:\s+[a-z:-]+="[^"]*")+)(\s*)>/i', static function (array $m): string {
+            preg_match_all('/\s+[a-z:-]+="[^"]*"/i', $m[2], $attrs);
+            $list = $attrs[0];
+            sort($list);
+            return '<' . $m[1] . implode('', $list) . '>';
+        }, $html) ?? $html;
+    }
 }

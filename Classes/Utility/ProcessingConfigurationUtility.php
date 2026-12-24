@@ -178,7 +178,7 @@ class ProcessingConfigurationUtility
         }
 
         $mathTags = [
-            'math', 'semantics', 'annotation', 'annotation-xml', 'mrow', 'mi', 'mn', 'mo', 'ms', 'mtext',
+            'math', 'semantics', 'annotation', 'mrow', 'mi', 'mn', 'mo', 'ms', 'mtext',
             'mspace', 'mfrac', 'msqrt', 'mroot', 'msub', 'msup', 'msubsup', 'munder', 'mover', 'munderover',
             'mtable', 'mtr', 'mtd', 'menclose', 'mstyle', 'mpadded', 'mphantom', 'mfenced', 'mmultiscripts',
             'mprescripts', 'none', 'merror', 'mglyph', 'mlabeledtr',

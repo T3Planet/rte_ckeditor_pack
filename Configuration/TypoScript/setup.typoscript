@@ -28,6 +28,8 @@ lib.parseFunc_RTE {
 
 lib.parseFunc_RTE.nonTypoTagStdWrap.encapsLines.encapsTagList := addToList(img,math)
 
-# Keep MathML intact for MathType formulas (frontend MathJax is injected via ParsedHtmlForFrontend)
-lib.parseFunc_RTE.allowTags := addToList(math,semantics,annotation,annotation-xml,mrow,mi,mn,mo,ms,mtext,mspace,mfrac,msqrt,mroot,msub,msup,msubsup,munder,mover,munderover,mtable,mtr,mtd,menclose,mstyle,mpadded,mphantom,mfenced,mmultiscripts,mprescripts,none,merror,mglyph,mlabeledtr)
-lib.parseFunc.allowTags := addToList(math,semantics,annotation,annotation-xml,mrow,mi,mn,mo,ms,mtext,mspace,mfrac,msqrt,mroot,msub,msup,msubsup,munder,mover,munderover,mtable,mtr,mtd,menclose,mstyle,mpadded,mphantom,mfenced,mmultiscripts,mprescripts,none,merror,mglyph,mlabeledtr)
+# Keep sanitized MathML intact for MathType formulas in RTE output only (MathJax is loaded via AssetCollector)
+# MathML passes parseFunc because allowTags stays unset (all tags allowed); htmlSanitize.build below keeps only safe MathML.
+# Do NOT set allowTags here: a non-empty allowTags list makes parseFunc escape every other tag (<p>, <strong>, ...).
+lib.parseFunc_RTE.nonTypoTagUserFunc = T3Planet\RteCkeditorPack\Utility\MathMlFrontendRenderer->process
+lib.parseFunc_RTE.htmlSanitize.build = T3Planet\RteCkeditorPack\Utility\MathMlFrontendRenderer
