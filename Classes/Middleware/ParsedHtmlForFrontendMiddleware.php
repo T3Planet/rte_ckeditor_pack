@@ -18,7 +18,6 @@ use Psr\Http\Server\RequestHandlerInterface;
 use T3Planet\RteCkeditorPack\Utility\MathMlFrontendRenderer;
 use T3Planet\RteCkeditorPack\Utility\RteMarkupTransformationUtility;
 use TYPO3\CMS\Core\Utility\GeneralUtility;
-use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
 use TYPO3\CMS\Core\Http\StreamFactory;
 use TYPO3\CMS\Core\TypoScript\FrontendTypoScript;
 
@@ -71,14 +70,7 @@ class ParsedHtmlForFrontendMiddleware implements MiddlewareInterface
 
     private function isVisualEditorEditMode(ServerRequestInterface $request): bool
     {
-        if (!isset($request->getQueryParams()['editMode'])) {
-            return false;
-        }
-
-        $backendUser = $GLOBALS['BE_USER'] ?? null;
-
-        return $backendUser instanceof BackendUserAuthentication
-            && (int)($backendUser->user['uid'] ?? 0) > 0;
+        return RteMarkupTransformationUtility::isVisualEditorEditMode($request);
     }
 
     private const MATHML_USER_FUNC = MathMlFrontendRenderer::class . '->process';

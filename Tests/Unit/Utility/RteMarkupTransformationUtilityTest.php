@@ -129,4 +129,48 @@ final class RteMarkupTransformationUtilityTest extends BaseTestCase
             RteMarkupTransformationUtility::stripCollaborationMarkup($input, false)
         );
     }
+
+    public function testStripCollaborationMarkupRemovesEscapedDeletionWithPrecedingAttributes(): void
+    {
+        $escaped = 'a &lt;suggestion-start data-user=&quot;u1&quot; name=&quot;deletion:1:qa&quot;&gt;&lt;/suggestion-start&gt;DELETED'
+            . '&lt;suggestion-end data-user=&quot;u1&quot; name=&quot;deletion:1:qa&quot;&gt;&lt;/suggestion-end&gt; b';
+        self::assertSame('a  b', RteMarkupTransformationUtility::stripCollaborationMarkup($escaped));
+
+        $singleQuoted = 'a &lt;suggestion-start name=&#039;deletion:1:qa&#039;&gt;DELETED&lt;suggestion-end name=&#039;deletion:1:qa&#039;&gt; b';
+        self::assertSame('a  b', RteMarkupTransformationUtility::stripCollaborationMarkup($singleQuoted));
+
+        $raw = 'a <suggestion-start data-user="u1" name="deletion:1:qa"></suggestion-start>DELETED'
+            . '<suggestion-end data-user="u1" name="deletion:1:qa"></suggestion-end> b';
+        self::assertSame('a  b', RteMarkupTransformationUtility::stripCollaborationMarkup($raw));
+    }
+
+    public function testStripCollaborationMarkupHandlesUppercaseAndMultiplePairs(): void
+    {
+        self::assertSame('one', RteMarkupTransformationUtility::stripCollaborationMarkup('&lt;COMMENT-START name=&quot;a&quot;&gt;one&lt;COMMENT-END name=&quot;a&quot;&gt;'));
+        self::assertSame(
+            'one mid two',
+            RteMarkupTransformationUtility::stripCollaborationMarkup(
+                '&lt;comment-start name=&quot;a&quot;&gt;one&lt;comment-end name=&quot;a&quot;&gt; mid &lt;comment-start name=&quot;b&quot;&gt;two&lt;comment-end name=&quot;b&quot;&gt;'
+            )
+        );
+        self::assertSame(
+            ' keep ',
+            RteMarkupTransformationUtility::stripCollaborationMarkup(
+                '&lt;suggestion-start name=&quot;deletion:1&quot;&gt;D1&lt;suggestion-end name=&quot;deletion:1&quot;&gt; keep '
+                . '&lt;suggestion-start name=&quot;deletion:2&quot;&gt;D2&lt;suggestion-end name=&quot;deletion:2&quot;&gt;'
+            )
+        );
+    }
+
+    public function testStripCollaborationMarkupKeepsMarkersInsideAttributesCommentsAndRawText(): void
+    {
+        foreach ([
+            '<span title="&lt;comment-start name=&quot;a&quot;&gt;">x</span>',
+            '<span title="<comment-start name=a>">x</span>',
+            '<!-- <comment-start name="a"></comment-start> -->x',
+            '<textarea>&lt;comment-start name=&quot;a&quot;&gt;</textarea>',
+        ] as $html) {
+            self::assertSame($html, RteMarkupTransformationUtility::stripCollaborationMarkup($html));
+        }
+    }
 }

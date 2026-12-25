@@ -419,4 +419,80 @@ final class MathMlFrontendRendererTest extends TestCase
         self::assertStringNotContainsString('position:fixed', $styleDirect);
         self::assertStringNotContainsString('onload', $styleDirect);
     }
+
+    public function testProcessStripsCollaborationMarkersWithoutMathOrEmbeds(): void
+    {
+        $renderer = new MathMlFrontendRenderer();
+        self::assertSame(
+            'Before highlighted text after.',
+            $renderer->process('Before <comment-start name="qa-thread-1:qa"></comment-start>highlighted text<comment-end name="qa-thread-1:qa"></comment-end> after.')
+        );
+        self::assertSame(
+            'Before highlighted text after.',
+            $renderer->process('Before &lt;comment-start name=&quot;qa-thread-1:qa&quot;&gt;&lt;/comment-start&gt;highlighted text&lt;comment-end name=&quot;qa-thread-1:qa&quot;&gt;&lt;/comment-end&gt; after.')
+        );
+        self::assertSame(
+            'added',
+            $renderer->process('&lt;suggestion-start name=&quot;insertion:1&quot;&gt;added&lt;suggestion-end name=&quot;insertion:1&quot;&gt;')
+        );
+    }
+
+    public function testProcessRemovesDeletionSuggestionsIncludingDeletedContent(): void
+    {
+        $renderer = new MathMlFrontendRenderer();
+        self::assertSame(
+            'a  b',
+            $renderer->process('a <suggestion-start name="deletion:1:qa"></suggestion-start>DELETED<suggestion-end name="deletion:1:qa"></suggestion-end> b')
+        );
+        self::assertSame(
+            'a  b',
+            $renderer->process('a &lt;suggestion-start data-user=&quot;u1&quot; name=&quot;deletion:1:qa&quot;&gt;&lt;/suggestion-start&gt;DELETED&lt;suggestion-end data-user=&quot;u1&quot; name=&quot;deletion:1:qa&quot;&gt;&lt;/suggestion-end&gt; b')
+        );
+        self::assertSame(
+            '',
+            $renderer->process('&lt;suggestion-start name=&quot;deletion:1&quot;&gt;<math><mi>x</mi></math><iframe src="https://www.youtube.com/embed/abc"></iframe>&lt;suggestion-end name=&quot;deletion:1&quot;&gt;')
+        );
+    }
+
+    public function testProcessKeepsCollaborationMarkersOnlyInAuthenticatedVisualEditorEditMode(): void
+    {
+        $renderer = new MathMlFrontendRenderer();
+        $html = 'Before <comment-start name="qa-thread-1:qa"></comment-start>highlighted text<comment-end name="qa-thread-1:qa"></comment-end> after.';
+        $previousRequest = $GLOBALS['TYPO3_REQUEST'] ?? null;
+        $previousBeUser = $GLOBALS['BE_USER'] ?? null;
+        try {
+            $GLOBALS['TYPO3_REQUEST'] = (new \TYPO3\CMS\Core\Http\ServerRequest())->withQueryParams(['editMode' => '1']);
+
+            unset($GLOBALS['BE_USER']);
+            self::assertSame('Before highlighted text after.', $renderer->process($html));
+
+            $anonymous = $this->getMockBuilder(\TYPO3\CMS\Core\Authentication\BackendUserAuthentication::class)
+                ->disableOriginalConstructor()
+                ->getMock();
+            $anonymous->user = ['uid' => 0];
+            $GLOBALS['BE_USER'] = $anonymous;
+            self::assertSame('Before highlighted text after.', $renderer->process($html));
+
+            $beUser = $this->getMockBuilder(\TYPO3\CMS\Core\Authentication\BackendUserAuthentication::class)
+                ->disableOriginalConstructor()
+                ->getMock();
+            $beUser->user = ['uid' => 1];
+            $GLOBALS['BE_USER'] = $beUser;
+            self::assertSame($html, $renderer->process($html));
+
+            $GLOBALS['TYPO3_REQUEST'] = new \TYPO3\CMS\Core\Http\ServerRequest();
+            self::assertSame('Before highlighted text after.', $renderer->process($html));
+        } finally {
+            if ($previousRequest === null) {
+                unset($GLOBALS['TYPO3_REQUEST']);
+            } else {
+                $GLOBALS['TYPO3_REQUEST'] = $previousRequest;
+            }
+            if ($previousBeUser === null) {
+                unset($GLOBALS['BE_USER']);
+            } else {
+                $GLOBALS['BE_USER'] = $previousBeUser;
+            }
+        }
+    }
 }

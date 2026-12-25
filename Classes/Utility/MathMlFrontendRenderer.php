@@ -158,8 +158,26 @@ final class MathMlFrontendRenderer extends DefaultSanitizerBuilder
         $lower = strtolower($content);
         $hasMath = str_contains($lower, 'math');
         $hasEmbed = str_contains($lower, 'iframe') || str_contains($lower, 'oembed');
-        if (!$hasMath && !$hasEmbed) {
+        $hasCollaborationMarkup = str_contains($lower, 'comment-start')
+            || str_contains($lower, 'comment-end')
+            || str_contains($lower, 'suggestion-start')
+            || str_contains($lower, 'suggestion-end');
+        if (!$hasMath && !$hasEmbed && !$hasCollaborationMarkup) {
             return $content;
+        }
+
+        // Collaboration markers are encoded as text by htmlSanitize, which runs after this userFunc,
+        // so they must be removed here (inside lib.parseFunc_RTE only). Pending deletions are removed
+        // first so deleted formulas/embeds are not rendered or registered. Visual Editor edit mode
+        // keeps markers for FormEngine parity.
+        if ($hasCollaborationMarkup && !RteMarkupTransformationUtility::isVisualEditorEditMode()) {
+            $content = RteMarkupTransformationUtility::stripCollaborationMarkup($content, true);
+            $lower = strtolower($content);
+            $hasMath = str_contains($lower, 'math');
+            $hasEmbed = str_contains($lower, 'iframe') || str_contains($lower, 'oembed');
+            if (!$hasMath && !$hasEmbed) {
+                return $content;
+            }
         }
 
         if ($hasEmbed) {

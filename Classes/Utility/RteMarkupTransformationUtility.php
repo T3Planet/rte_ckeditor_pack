@@ -11,6 +11,9 @@ declare(strict_types=1);
 
 namespace T3Planet\RteCkeditorPack\Utility;
 
+use Psr\Http\Message\ServerRequestInterface;
+use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
+
 /**
  * Restores TYPO3-protected RTE embed markup for frontend output.
  */
@@ -123,18 +126,20 @@ final class RteMarkupTransformationUtility
     public static function stripCollaborationMarkup(string $content, bool $stripEscaped = true): string
     {
         if (
-            !str_contains($content, 'comment-start')
-            && !str_contains($content, 'comment-end')
-            && !str_contains($content, 'suggestion-start')
-            && !str_contains($content, 'suggestion-end')
+            stripos($content, 'comment-start') === false
+            && stripos($content, 'comment-end') === false
+            && stripos($content, 'suggestion-start') === false
+            && stripos($content, 'suggestion-end') === false
         ) {
             return $content;
         }
 
-        $content = (string)preg_replace(
-            '/<suggestion-start\b[^>]*\bname=(["\'])deletion:[^"\']*\1[^>]*>(?:<\/suggestion-start>)?.*?<suggestion-end\b[^>]*\bname=\1deletion:[^"\']*\1[^>]*>(?:<\/suggestion-end>)?/is',
-            '',
-            $content
+        // Pending deletions are removed entirely (markers and deleted inner content).
+        // Attribute lists may contain quoted values with entities (&quot;), so the escaped
+        // variant must not stop at "&" - it only stops at the encoded tag end "&gt;".
+        $content = self::removeOutsideHtmlTags(
+            $content,
+            '/<suggestion-start\b[^>]*\bname=(["\'])deletion:[^"\']*\1[^>]*>(?:<\/suggestion-start>)?.*?<suggestion-end\b[^>]*\bname=\1deletion:[^"\']*\1[^>]*>(?:<\/suggestion-end>)?/is'
         );
 
         $patterns = [
@@ -145,10 +150,11 @@ final class RteMarkupTransformationUtility
         ];
 
         if ($stripEscaped) {
-            $content = (string)preg_replace(
-                '/&lt;suggestion-start\b[^&]*\bname=(&quot;|&#34;|")deletion:[^&]*\1[^&]*&gt;(?:&lt;\/suggestion-start&gt;)?.*?&lt;suggestion-end\b[^&]*\bname=\1deletion:[^&]*\1[^&]*&gt;(?:&lt;\/suggestion-end&gt;)?/is',
-                '',
-                $content
+            $quote = '(?:&quot;|&#0*34;|&apos;|&#0*39;|["\'])';
+            $content = self::removeOutsideHtmlTags(
+                $content,
+                '/&lt;suggestion-start\b(?:(?!&gt;).)*?\bname\s*=\s*' . $quote . 'deletion:(?:(?!&gt;).)*&gt;(?:&lt;\/suggestion-start&gt;)?'
+                . '.*?&lt;suggestion-end\b(?:(?!&gt;).)*?\bname\s*=\s*' . $quote . 'deletion:(?:(?!&gt;).)*&gt;(?:&lt;\/suggestion-end&gt;)?/is'
             );
             $patterns[] = '/&lt;comment-start\b.*?&gt;(?:&lt;\/comment-start&gt;)?/is';
             $patterns[] = '/&lt;comment-end\b.*?&gt;(?:&lt;\/comment-end&gt;)?/is';
@@ -157,10 +163,73 @@ final class RteMarkupTransformationUtility
         }
 
         foreach ($patterns as $pattern) {
-            $content = (string)preg_replace($pattern, '', $content);
+            $content = self::removeOutsideHtmlTags($content, $pattern);
         }
 
         return $content;
+    }
+
+    /**
+     * Remove every match of $pattern unless the match starts inside an HTML tag/attribute,
+     * an HTML comment, or a raw-text element (script/style/textarea/title/xmp).
+     */
+    private static function removeOutsideHtmlTags(string $content, string $pattern): string
+    {
+        if (!preg_match_all($pattern, $content, $matches, PREG_OFFSET_CAPTURE)) {
+            return $content;
+        }
+
+        $protectedRanges = self::findProtectedRanges($content);
+
+        foreach (array_reverse($matches[0]) as $match) {
+            $offset = (int)$match[1];
+            // Raw markers are HTML tags themselves, so a range starting at the match is the marker,
+            // not a surrounding tag. Only skip matches strictly inside a protected range.
+            if (self::offsetIsInsideProtectedRange($offset, $protectedRanges)) {
+                continue;
+            }
+            $content = substr_replace($content, '', $offset, strlen((string)$match[0]));
+        }
+
+        return $content;
+    }
+
+    /**
+     * @param list<array{0: int, 1: int}> $ranges
+     */
+    private static function offsetIsInsideProtectedRange(int $offset, array $ranges): bool
+    {
+        foreach ($ranges as [$start, $end]) {
+            if ($offset > $start && $offset < $end) {
+                return true;
+            }
+            if ($start >= $offset) {
+                break;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Visual Editor edit mode (?editMode plus an authenticated backend user), where
+     * ve-editable-rich-text carries the editor HTML including collaboration markers.
+     * Without a request (CLI, unit tests) content is treated as normal frontend output.
+     */
+    public static function isVisualEditorEditMode(?ServerRequestInterface $request = null): bool
+    {
+        $request ??= $GLOBALS['TYPO3_REQUEST'] ?? null;
+        if (!$request instanceof ServerRequestInterface) {
+            return false;
+        }
+        if (!isset($request->getQueryParams()['editMode'])) {
+            return false;
+        }
+
+        $backendUser = $GLOBALS['BE_USER'] ?? null;
+
+        return $backendUser instanceof BackendUserAuthentication
+            && (int)($backendUser->user['uid'] ?? 0) > 0;
     }
 
     private static function transformOembedTags(string $content): string
