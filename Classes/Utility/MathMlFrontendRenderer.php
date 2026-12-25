@@ -151,7 +151,22 @@ final class MathMlFrontendRenderer extends DefaultSanitizerBuilder
     #[AsAllowedCallable]
     public function process(string $content, array $conf = []): string
     {
-        if ($content === '' || !str_contains(strtolower($content), 'math')) {
+        if ($content === '') {
+            return $content;
+        }
+
+        $lower = strtolower($content);
+        $hasMath = str_contains($lower, 'math');
+        $hasEmbed = str_contains($lower, 'iframe') || str_contains($lower, 'oembed');
+        if (!$hasMath && !$hasEmbed) {
+            return $content;
+        }
+
+        if ($hasEmbed) {
+            $content = RteMarkupTransformationUtility::transformEmbeds($content);
+        }
+
+        if (!$hasMath) {
             return $content;
         }
 
@@ -238,7 +253,26 @@ final class MathMlFrontendRenderer extends DefaultSanitizerBuilder
             '/&lt;math\b[\s\S]*?&lt;\/math&gt;/i',
             function (string $fragment): string {
                 $decoded = html_entity_decode($fragment, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-                return $this->sanitizeMathMlFragment($decoded);
+                $sanitized = $this->sanitizeMathMlFragment($decoded);
+                if (str_starts_with(strtolower($sanitized), '<math')) {
+                    return $sanitized;
+                }
+
+                if (preg_match('/<!(?:DOCTYPE|ENTITY)\b/i', $decoded) === 1) {
+                    return $sanitized;
+                }
+
+                // Fallback for single-escaped inner XML operators (e.g. TYPO3 v12 htmlSpecialChars=2):
+                // decode only escaped tag markup while preserving text-node entities like &lt; and &amp;.
+                $tagDecoded = $this->decodeEscapedMathTagsOnly($fragment);
+                if ($tagDecoded !== $decoded) {
+                    $fallbackSanitized = $this->sanitizeMathMlFragment($tagDecoded);
+                    if (str_starts_with(strtolower($fallbackSanitized), '<math')) {
+                        return $fallbackSanitized;
+                    }
+                }
+
+                return $sanitized;
             }
         );
 
@@ -288,10 +322,12 @@ final class MathMlFrontendRenderer extends DefaultSanitizerBuilder
             return htmlspecialchars($fragment, ENT_QUOTES | ENT_HTML5, 'UTF-8');
         }
 
+        $xmlForParser = $this->normalizeHtmlEntitiesForXml($trimmed);
+
         $dom = new \DOMDocument('1.0', 'UTF-8');
         $previousUseInternalErrors = libxml_use_internal_errors(true);
         try {
-            $loaded = $dom->loadXML($trimmed, LIBXML_NONET | LIBXML_COMPACT);
+            $loaded = $dom->loadXML($xmlForParser, LIBXML_NONET | LIBXML_COMPACT);
         } finally {
             libxml_clear_errors();
             libxml_use_internal_errors($previousUseInternalErrors);
@@ -311,6 +347,99 @@ final class MathMlFrontendRenderer extends DefaultSanitizerBuilder
         }
 
         return $this->serializeSanitizedElement($root);
+    }
+
+    /**
+     * Decode only HTML-escaped XML tags (&lt;tag ...&gt; and &lt;/tag&gt;) while keeping
+     * entity-encoded text content such as &lt;, &gt;, and &amp; intact for strict XML parsing.
+     */
+    private function decodeEscapedMathTagsOnly(string $fragment): string
+    {
+        return preg_replace_callback(
+            '/&lt;(\/?[A-Za-z_][\w:.-]*(?:\s+(?:(?!&(?:lt|gt);).)*?)?\s*\/?)&gt;/s',
+            static function (array $matches): string {
+                $inner = str_replace(
+                    ['&quot;', '&#039;', '&#39;', '&apos;'],
+                    ['"', "'", "'", "'"],
+                    $matches[1]
+                );
+                return '<' . $inner . '>';
+            },
+            $fragment
+        ) ?? $fragment;
+    }
+
+    /**
+     * Convert HTML5 named entities (such as &nbsp;, &times;, &le;) to XML-safe numeric character
+     * references while keeping XML's 5 predefined entities (&amp;, &lt;, &gt;, &quot;, &apos;)
+     * and re-escaping any entity that decodes to XML syntax characters (e.g. &LT;, &GT;, &AMP;).
+     */
+    private function normalizeHtmlEntitiesForXml(string $xml): string
+    {
+        if (!str_contains($xml, '&')) {
+            return $xml;
+        }
+
+        return preg_replace_callback(
+            '/&([A-Za-z][A-Za-z0-9]{1,31});/',
+            static function (array $matches): string {
+                $entity = $matches[0];
+                $name = $matches[1];
+                if (in_array($name, ['amp', 'lt', 'gt', 'quot', 'apos'], true)) {
+                    return $entity;
+                }
+
+                $decoded = html_entity_decode($entity, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                if ($decoded === $entity) {
+                    return $entity;
+                }
+
+                $chars = preg_split('//u', $decoded, -1, PREG_SPLIT_NO_EMPTY);
+                if (!is_array($chars) || $chars === []) {
+                    return $entity;
+                }
+
+                $replacement = '';
+                foreach ($chars as $char) {
+                    if ($char === '<') {
+                        $replacement .= '&lt;';
+                        continue;
+                    }
+                    if ($char === '>') {
+                        $replacement .= '&gt;';
+                        continue;
+                    }
+                    if ($char === '&') {
+                        $replacement .= '&amp;';
+                        continue;
+                    }
+                    if ($char === '"') {
+                        $replacement .= '&quot;';
+                        continue;
+                    }
+                    if ($char === "'") {
+                        $replacement .= '&apos;';
+                        continue;
+                    }
+
+                    $codepoint = mb_ord($char, 'UTF-8');
+                    $isValidXml10Char = $codepoint === 0x9
+                        || $codepoint === 0xA
+                        || $codepoint === 0xD
+                        || ($codepoint >= 0x20 && $codepoint <= 0xD7FF)
+                        || ($codepoint >= 0xE000 && $codepoint <= 0xFFFD)
+                        || ($codepoint >= 0x10000 && $codepoint <= 0x10FFFF);
+                    if (!$isValidXml10Char) {
+                        return $entity;
+                    }
+
+                    $replacement .= sprintf('&#x%X;', $codepoint);
+                }
+
+                return $replacement;
+            },
+            $xml
+        ) ?? $xml;
     }
 
     private function serializeSanitizedElement(\DOMElement $element): string
@@ -625,6 +754,32 @@ final class MathMlFrontendRenderer extends DefaultSanitizerBuilder
             }
             $nodes[] = $tag;
         }
+
+        // Allow strictly host-allowlisted RTE embeds (<iframe> / <oembed> output) inside lib.parseFunc_RTE only.
+        // Mandatory src check purges any iframe with a missing, javascript:, or non-allowlisted host.
+        // Style is restricted to buildOembedIframe()'s controlled responsive positioning string.
+        $iframeAttrs = [
+            (new Behavior\Attr('src', Behavior\Attr::MANDATORY))
+                ->addValues(new Behavior\ClosureAttrValue(
+                    static fn (string $value): bool => RteMarkupTransformationUtility::isAllowedHttpSrc($value)
+                )),
+            new Behavior\Attr('title'),
+            new Behavior\Attr('width'),
+            new Behavior\Attr('height'),
+            new Behavior\Attr('frameborder'),
+            new Behavior\Attr('allow'),
+            (new Behavior\Attr('allowfullscreen'))
+                ->addValues(new Behavior\DatasetAttrValue('', 'allowfullscreen', 'true')),
+            new Behavior\Attr('loading'),
+            new Behavior\Attr('sandbox'),
+            new Behavior\Attr('name'),
+            new Behavior\Attr('id'),
+            new Behavior\Attr('class'),
+            (new Behavior\Attr('style'))
+                ->addValues(new Behavior\DatasetAttrValue(RteMarkupTransformationUtility::OEMBED_IFRAME_STYLE)),
+        ];
+        $nodes[] = (new Behavior\Tag('iframe', Behavior\Tag::PURGE_WITHOUT_ATTRS))
+            ->addAttrs(...$iframeAttrs);
 
         $this->mathBehavior = $behavior
             ->withName('rte-ckeditor-pack-mathml')

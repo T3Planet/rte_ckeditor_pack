@@ -33,3 +33,19 @@ lib.parseFunc_RTE.nonTypoTagStdWrap.encapsLines.encapsTagList := addToList(img,m
 # Do NOT set allowTags here: a non-empty allowTags list makes parseFunc escape every other tag (<p>, <strong>, ...).
 lib.parseFunc_RTE.nonTypoTagUserFunc = T3Planet\RteCkeditorPack\Utility\MathMlFrontendRenderer->process
 lib.parseFunc_RTE.htmlSanitize.build = T3Planet\RteCkeditorPack\Utility\MathMlFrontendRenderer
+
+# Also enable sanitized MathML inside RTE lists (ol/ul) and table cells without modifying global lib.parseFunc.
+lib.parseFunc_RTE.externalBlocks {
+    ol.stdWrap.parseFunc {
+        nonTypoTagUserFunc = T3Planet\RteCkeditorPack\Utility\MathMlFrontendRenderer->process
+        htmlSanitize.build = T3Planet\RteCkeditorPack\Utility\MathMlFrontendRenderer
+    }
+    ul.stdWrap.parseFunc {
+        nonTypoTagUserFunc = T3Planet\RteCkeditorPack\Utility\MathMlFrontendRenderer->process
+        htmlSanitize.build = T3Planet\RteCkeditorPack\Utility\MathMlFrontendRenderer
+    }
+    table.HTMLtableCells.default.stdWrap.parseFunc {
+        nonTypoTagUserFunc = T3Planet\RteCkeditorPack\Utility\MathMlFrontendRenderer->process
+        htmlSanitize.build = T3Planet\RteCkeditorPack\Utility\MathMlFrontendRenderer
+    }
+}

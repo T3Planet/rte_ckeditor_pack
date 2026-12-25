@@ -275,6 +275,110 @@ final class MathMlFrontendRendererTest extends TestCase
         }
     }
 
+
+    public function testHtmlNamedEntitiesInMathMlAreNormalizedSafely(): void
+    {
+        $renderer = new MathMlFrontendRenderer();
+
+        $nbsp = $renderer->process('<p><math><mn>5</mn><mo>&nbsp;</mo><mi>kg</mi></math></p>');
+        self::assertStringContainsString('<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline">', $nbsp);
+        self::assertStringContainsString("<mn>5</mn><mo>\u{00A0}</mo><mi>kg</mi>", $nbsp);
+        self::assertStringNotContainsString('&lt;math&gt;', $nbsp);
+
+        $mathEntities = $renderer->process('<math><mi>&alpha;</mi><mo>&times;</mo><mi>&pi;</mi><mo>&le;</mo><mi>&infin;</mi><mo>&minus;</mo><mn>1</mn><mo>&ge;</mo><mn>0</mn><mo>&ne;</mo><mn>2</mn><mo>&plusmn;</mo><mn>3</mn><mo>&divide;</mo><mn>4</mn></math>');
+        self::assertStringContainsString('<mi>α</mi>', $mathEntities);
+        self::assertStringContainsString('<mo>×</mo>', $mathEntities);
+        self::assertStringContainsString('<mi>π</mi>', $mathEntities);
+        self::assertStringContainsString('<mo>≤</mo>', $mathEntities);
+        self::assertStringContainsString('<mi>∞</mi>', $mathEntities);
+        self::assertStringContainsString('<mo>−</mo>', $mathEntities);
+        self::assertStringContainsString('<mo>≥</mo>', $mathEntities);
+        self::assertStringContainsString('<mo>≠</mo>', $mathEntities);
+        self::assertStringContainsString('<mo>±</mo>', $mathEntities);
+        self::assertStringContainsString('<mo>÷</mo>', $mathEntities);
+
+        $numericRefs = $renderer->process('<math><mn>5</mn><mo>&#160;</mo><mo>&#x00A0;</mo><mo>&#60;</mo><mn>9</mn></math>');
+        self::assertStringContainsString("<mo>\u{00A0}</mo><mo>\u{00A0}</mo><mo>&lt;</mo>", $numericRefs);
+
+        $safeXml = $renderer->process('«math»«mn»5«/mn»«mo»§nbsp;«/mo»«mi»kg«/mi»«/math»');
+        self::assertStringContainsString("<mn>5</mn><mo>\u{00A0}</mo><mi>kg</mi>", $safeXml);
+    }
+
+    public function testLessThanAndAmpersandOperatorsRenderInRawAndEscapedBranches(): void
+    {
+        $renderer = new MathMlFrontendRenderer();
+
+        // Raw Branch 3
+        $rawLt = $renderer->process('<p><math><mi>x</mi><mo>&lt;</mo><mn>5</mn></math></p>');
+        self::assertStringContainsString('<mi>x</mi><mo>&lt;</mo><mn>5</mn>', $rawLt);
+        self::assertStringContainsString('<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline">', $rawLt);
+
+        $rawAmp = $renderer->process('<p><math><mi>a</mi><mo>&amp;</mo><mi>b</mi></math></p>');
+        self::assertStringContainsString('<mi>a</mi><mo>&amp;</mo><mi>b</mi>', $rawAmp);
+        self::assertStringContainsString('<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline">', $rawAmp);
+
+        // Escaped Branch 1 (double-escaped inner operators)
+        $doubleEscapedLt = $renderer->process('<p>&lt;math&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;mo&gt;&amp;lt;&lt;/mo&gt;&lt;mn&gt;5&lt;/mn&gt;&lt;/math&gt;</p>');
+        self::assertStringContainsString('<mi>x</mi><mo>&lt;</mo><mn>5</mn>', $doubleEscapedLt);
+
+        // Escaped Branch 1 (single-escaped inner operators from TYPO3 v12 htmlSpecialChars=2)
+        $singleEscapedLt = $renderer->process('<p>&lt;math&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;mo&gt;&lt;&lt;/mo&gt;&lt;mn&gt;5&lt;/mn&gt;&lt;/math&gt;</p>');
+        self::assertStringContainsString('<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mi>x</mi><mo>&lt;</mo><mn>5</mn></math>', $singleEscapedLt);
+
+        $singleEscapedAmp = $renderer->process('<p>&lt;math&gt;&lt;mi&gt;a&lt;/mi&gt;&lt;mo&gt;&amp;&lt;/mo&gt;&lt;mi&gt;b&lt;/mi&gt;&lt;/math&gt;</p>');
+        self::assertStringContainsString('<math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mi>a</mi><mo>&amp;</mo><mi>b</mi></math>', $singleEscapedAmp);
+
+        $singleEscapedWithAttrs = $renderer->process('<p>&lt;math class=&quot;wrs_chemistry&quot;&gt;&lt;mi&gt;x&lt;/mi&gt;&lt;mo&gt;&lt;&lt;/mo&gt;&lt;mo&gt;&nbsp;&lt;/mo&gt;&lt;mn&gt;5&lt;/mn&gt;&lt;/math&gt;</p>');
+        self::assertStringContainsString('class="wrs_chemistry"', $singleEscapedWithAttrs);
+        self::assertStringContainsString("<mi>x</mi><mo>&lt;</mo><mo>\u{00A0}</mo><mn>5</mn>", $singleEscapedWithAttrs);
+    }
+
+    public function testEntityNormalizationBlocksXmlAndHtmlInjectionBypasses(): void
+    {
+        $renderer = new MathMlFrontendRenderer();
+
+        // Uppercase HTML5 aliases &LT;, &GT;, &AMP;, &QUOT; must stay inert text, never markup
+        $upperAlias = $renderer->process('<math><mtext>&LT;img src=x onerror=alert(1)&GT;</mtext></math>');
+        self::assertStringNotContainsString('<img', strtolower($upperAlias));
+        self::assertStringContainsString('&lt;img src=x onerror=alert(1)&gt;', $upperAlias);
+
+        $doubleEncodedScript = $renderer->process('<math><mtext>&AMP;lt;script&AMP;gt;alert(1)&AMP;lt;/script&AMP;gt;</mtext></math>');
+        self::assertStringNotContainsString('<script', strtolower($doubleEncodedScript));
+        self::assertStringContainsString('&amp;lt;script&amp;gt;', $doubleEncodedScript);
+
+        $numericEncodedTag = $renderer->process('<math><mtext>&#60;img src=x onerror=alert(1)&#62;</mtext></math>');
+        self::assertStringNotContainsString('<img', strtolower($numericEncodedTag));
+        self::assertStringContainsString('&lt;img src=x onerror=alert(1)&gt;', $numericEncodedTag);
+
+        // Double-escaped &amp;nbsp; must not be double-decoded
+        $doubleNbsp = $renderer->process('<math><mtext>&amp;nbsp;</mtext></math>');
+        self::assertStringContainsString('&amp;nbsp;', $doubleNbsp);
+
+        // Unknown named entity must fail closed
+        $unknownEntity = $renderer->process('<math><mi>&notanhtmlentity;</mi></math>');
+        self::assertStringNotContainsString('<math', $unknownEntity);
+        self::assertStringContainsString('&lt;math&gt;', $unknownEntity);
+
+        // Malformed escaped XSS payload must still fail closed even with tag-only fallback
+        $malformedXss = $renderer->process('&lt;math&gt;&lt;img src=x onerror=alert(1)&gt;&lt;/math&gt;');
+        self::assertStringNotContainsString('<math', $malformedXss);
+        self::assertStringNotContainsString('<img', strtolower($malformedXss));
+    }
+
+    public function testMathMlInsideListsAndTablesIsNormalized(): void
+    {
+        $renderer = new MathMlFrontendRenderer();
+
+        $ul = $renderer->process('<ul><li>Item <math><mi>x</mi><mo>+</mo><mn>1</mn></math></li></ul>');
+        self::assertStringContainsString('<ul><li>Item <math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mi>x</mi><mo>+</mo><mn>1</mn></math></li></ul>', $ul);
+
+        $ol = $renderer->process('<ol><li>Item <math><mn>5</mn><mo>&nbsp;</mo><mi>kg</mi></math></li></ol>');
+        self::assertStringContainsString("<ol><li>Item <math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"inline\"><mn>5</mn><mo>\u{00A0}</mo><mi>kg</mi></math></li></ol>", $ol);
+
+        $table = $renderer->process('<table><tbody><tr><td><math><mi>y</mi><mo>&lt;</mo><mn>2</mn></math></td></tr></tbody></table>');
+        self::assertStringContainsString('<table><tbody><tr><td><math xmlns="http://www.w3.org/1998/Math/MathML" display="inline"><mi>y</mi><mo>&lt;</mo><mn>2</mn></math></td></tr></tbody></table>', $table);
+    }
+
     /** Sort attributes of each tag so attribute order does not affect comparison. */
     private static function canonicalAttributes(string $html): string
     {
@@ -284,5 +388,35 @@ final class MathMlFrontendRendererTest extends TestCase
             sort($list);
             return '<' . $m[1] . implode('', $list) . '>';
         }, $html) ?? $html;
+    }
+
+    public function testProcessAndSanitizerAllowSafeRteEmbedsAndBlockUnsafeIframes(): void
+    {
+        $renderer = new MathMlFrontendRenderer();
+        $sanitizer = $renderer->build();
+
+        $yt = $sanitizer->sanitize($renderer->process(
+            '<p><iframe src="https://www.youtube.com/embed/abc" width="560" height="315" style="position:fixed;inset:0;z-index:99999" onload="alert(1)" allowfullscreen></iframe></p>'
+        ));
+        self::assertStringContainsString('<iframe', $yt);
+        self::assertStringContainsString('src="https://www.youtube.com/embed/abc"', $yt);
+        self::assertStringNotContainsString('position:fixed', $yt);
+        self::assertStringNotContainsString('z-index', $yt);
+        self::assertStringNotContainsString('onload', $yt);
+
+        $oembed = $sanitizer->sanitize($renderer->process(
+            '<figure class="media"><oembed url="https://www.youtube.com/watch?v=abc"></oembed></figure>'
+        ));
+        self::assertStringContainsString('class="media media-oembed-content"', $oembed);
+        self::assertStringContainsString('src="https://www.youtube.com/embed/abc"', $oembed);
+
+        // Even if called directly on sanitizer without process(), evil hosts, javascript:, and arbitrary style are blocked.
+        $evilDirect = $sanitizer->sanitize('<p><iframe src="https://evil.example/x"></iframe><iframe src="javascript:alert(1)"></iframe></p>');
+        self::assertStringNotContainsString('<iframe', $evilDirect);
+
+        $styleDirect = $sanitizer->sanitize('<p><iframe src="https://www.youtube.com/embed/abc" style="position:fixed;inset:0;z-index:99999" onload="alert(1)"></iframe></p>');
+        self::assertStringContainsString('<iframe', $styleDirect);
+        self::assertStringNotContainsString('position:fixed', $styleDirect);
+        self::assertStringNotContainsString('onload', $styleDirect);
     }
 }

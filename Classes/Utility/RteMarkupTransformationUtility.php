@@ -16,6 +16,8 @@ namespace T3Planet\RteCkeditorPack\Utility;
  */
 final class RteMarkupTransformationUtility
 {
+    public const OEMBED_IFRAME_STYLE = 'position:absolute;top:0;left:0;width:100%;height:100%;';
+
     private const IFRAME_ATTRIBUTES = [
         'src',
         'title',
@@ -29,7 +31,6 @@ final class RteMarkupTransformationUtility
         'name',
         'id',
         'class',
-        'style',
     ];
 
     public static function transform(string $content, bool $stripCollaborationMarkup = true): string
@@ -37,9 +38,20 @@ final class RteMarkupTransformationUtility
         if ($stripCollaborationMarkup) {
             $content = self::stripCollaborationMarkup($content);
         }
-        $content = self::transformOembedTags($content);
+        return self::transformEmbeds($content);
+    }
 
-        return self::transformIframeTags($content);
+    /**
+     * Transform allow-listed RTE <iframe> and <oembed> tags (raw or entity-escaped outside HTML tags/attributes).
+     *
+     * Runs <iframe> before <oembed> so buildOembedIframe()'s controlled responsive wrapper/style is preserved
+     * while user-authored <iframe> tags cannot smuggle arbitrary inline styles.
+     */
+    public static function transformEmbeds(string $content): string
+    {
+        $content = self::transformIframeTags($content);
+
+        return self::transformOembedTags($content);
     }
 
     /**
@@ -108,16 +120,19 @@ final class RteMarkupTransformationUtility
      *
      * Insertions and other suggestions keep their text; pending deletions are removed entirely.
      */
-    public static function stripCollaborationMarkup(string $content): string
+    public static function stripCollaborationMarkup(string $content, bool $stripEscaped = true): string
     {
-        $content = (string)preg_replace(
-            '/<suggestion-start\b[^>]*\bname=(["\'])deletion:[^"\']*\1[^>]*>(?:<\/suggestion-start>)?.*?<suggestion-end\b[^>]*\bname=\1deletion:[^"\']*\1[^>]*>(?:<\/suggestion-end>)?/is',
-            '',
-            $content
-        );
+        if (
+            !str_contains($content, 'comment-start')
+            && !str_contains($content, 'comment-end')
+            && !str_contains($content, 'suggestion-start')
+            && !str_contains($content, 'suggestion-end')
+        ) {
+            return $content;
+        }
 
         $content = (string)preg_replace(
-            '/&lt;suggestion-start\b[^&]*\bname=(&quot;|&#34;|")deletion:[^&]*\1[^&]*&gt;(?:&lt;\/suggestion-start&gt;)?.*?&lt;suggestion-end\b[^&]*\bname=\1deletion:[^&]*\1[^&]*&gt;(?:&lt;\/suggestion-end&gt;)?/is',
+            '/<suggestion-start\b[^>]*\bname=(["\'])deletion:[^"\']*\1[^>]*>(?:<\/suggestion-start>)?.*?<suggestion-end\b[^>]*\bname=\1deletion:[^"\']*\1[^>]*>(?:<\/suggestion-end>)?/is',
             '',
             $content
         );
@@ -127,11 +142,19 @@ final class RteMarkupTransformationUtility
             '/<comment-end\b[^>]*>(?:<\/comment-end>)?/is',
             '/<suggestion-start\b[^>]*>(?:<\/suggestion-start>)?/is',
             '/<suggestion-end\b[^>]*>(?:<\/suggestion-end>)?/is',
-            '/&lt;comment-start\b.*?&gt;(?:&lt;\/comment-start&gt;)?/is',
-            '/&lt;comment-end\b.*?&gt;(?:&lt;\/comment-end&gt;)?/is',
-            '/&lt;suggestion-start\b.*?&gt;(?:&lt;\/suggestion-start&gt;)?/is',
-            '/&lt;suggestion-end\b.*?&gt;(?:&lt;\/suggestion-end&gt;)?/is',
         ];
+
+        if ($stripEscaped) {
+            $content = (string)preg_replace(
+                '/&lt;suggestion-start\b[^&]*\bname=(&quot;|&#34;|")deletion:[^&]*\1[^&]*&gt;(?:&lt;\/suggestion-start&gt;)?.*?&lt;suggestion-end\b[^&]*\bname=\1deletion:[^&]*\1[^&]*&gt;(?:&lt;\/suggestion-end&gt;)?/is',
+                '',
+                $content
+            );
+            $patterns[] = '/&lt;comment-start\b.*?&gt;(?:&lt;\/comment-start&gt;)?/is';
+            $patterns[] = '/&lt;comment-end\b.*?&gt;(?:&lt;\/comment-end&gt;)?/is';
+            $patterns[] = '/&lt;suggestion-start\b.*?&gt;(?:&lt;\/suggestion-start&gt;)?/is';
+            $patterns[] = '/&lt;suggestion-end\b.*?&gt;(?:&lt;\/suggestion-end&gt;)?/is';
+        }
 
         foreach ($patterns as $pattern) {
             $content = (string)preg_replace($pattern, '', $content);
@@ -142,39 +165,57 @@ final class RteMarkupTransformationUtility
 
     private static function transformOembedTags(string $content): string
     {
+        if (!str_contains(strtolower($content), 'oembed')) {
+            return $content;
+        }
+
         $content = (string)preg_replace_callback(
             '/<oembed\\b([^>]*?)\\burl=(["\'])(.*?)\\2([^>]*)>(?:<\\/oembed>)?/is',
             static fn (array $matches): string => self::buildOembedIframe($matches[3]),
             $content
         );
 
-        return (string)preg_replace_callback(
-            '/&lt;oembed\\b(.*?)\\burl=(&quot;|&#34;|")(.*?)\\2(.*?)&gt;(?:&lt;\\/oembed&gt;)?/is',
-            static function (array $matches): string {
+        $escapedPattern = '/&lt;oembed\\b((?:(?!&[gl]t;).)*?)\\burl=(&quot;|&#34;|")(.*?)\\2((?:(?!&[gl]t;).)*?)&gt;(?:&lt;\\/oembed&gt;)?/is';
+
+        return self::replaceOutsideHtmlTags(
+            $content,
+            $escapedPattern,
+            static function (string $fragment) use ($escapedPattern): string {
+                if (preg_match($escapedPattern, $fragment, $matches) !== 1) {
+                    return $fragment;
+                }
                 $url = html_entity_decode($matches[3], ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
                 return self::buildOembedIframe($url);
-            },
-            $content
+            }
         );
     }
 
     private static function transformIframeTags(string $content): string
     {
+        if (!str_contains(strtolower($content), 'iframe')) {
+            return $content;
+        }
+
         $content = (string)preg_replace_callback(
             '/<iframe\\b([^>]*?)(?:>(?:<\\/iframe>)?|\\s*\\/?>)/is',
             static fn (array $matches): string => self::buildIframe($matches[1]),
             $content
         );
 
-        return (string)preg_replace_callback(
-            '/&lt;iframe\\b(.*?)&gt;(?:&lt;\\/iframe&gt;)?/is',
-            static function (array $matches): string {
+        $escapedPattern = '/&lt;iframe\\b((?:(?!&[gl]t;).)*?)&gt;(?:&lt;\\/iframe&gt;)?/is';
+
+        return self::replaceOutsideHtmlTags(
+            $content,
+            $escapedPattern,
+            static function (string $fragment) use ($escapedPattern): string {
+                if (preg_match($escapedPattern, $fragment, $matches) !== 1) {
+                    return $fragment;
+                }
                 $attributeString = html_entity_decode($matches[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
                 return self::buildIframe($attributeString);
-            },
-            $content
+            }
         );
     }
 
@@ -188,7 +229,7 @@ final class RteMarkupTransformationUtility
         $src = htmlspecialchars($embedUrl, ENT_QUOTES, 'UTF-8');
 
         return '<div class="media media-oembed-content" style="position:relative;padding-bottom:56.25%;height:0;overflow:hidden;">'
-            . '<iframe src="' . $src . '" style="position:absolute;top:0;left:0;width:100%;height:100%;" '
+            . '<iframe src="' . $src . '" style="' . self::OEMBED_IFRAME_STYLE . '" '
             . 'frameborder="0" allowfullscreen '
             . 'allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share">'
             . '</iframe></div>';
@@ -202,8 +243,15 @@ final class RteMarkupTransformationUtility
             return '';
         }
 
+        $hasBooleanAllowfullscreen = !isset($attributes['allowfullscreen'])
+            && preg_match('/(?:^|\s)allowfullscreen(?:\s|\/?$)/i', $attributeString) === 1;
+
         $parts = ['<iframe'];
         foreach (self::IFRAME_ATTRIBUTES as $name) {
+            if ($name === 'allowfullscreen' && $hasBooleanAllowfullscreen) {
+                $parts[] = 'allowfullscreen';
+                continue;
+            }
             if (!isset($attributes[$name])) {
                 continue;
             }
@@ -234,7 +282,7 @@ final class RteMarkupTransformationUtility
         return $attributes;
     }
 
-    private static function isAllowedHttpSrc(string $src): bool
+    public static function isAllowedHttpSrc(string $src): bool
     {
         $src = trim(html_entity_decode($src, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         if (!preg_match('#^https?://#i', $src)) {
@@ -313,5 +361,112 @@ final class RteMarkupTransformationUtility
         }
 
         return '';
+    }
+
+    /**
+     * @param callable(string): string $replacer
+     */
+    private static function replaceOutsideHtmlTags(string $content, string $pattern, callable $replacer): string
+    {
+        if (!preg_match_all($pattern, $content, $matches, PREG_OFFSET_CAPTURE)) {
+            return $content;
+        }
+
+        $protectedRanges = self::findProtectedRanges($content);
+
+        foreach (array_reverse($matches[0]) as $match) {
+            $fragment = (string)$match[0];
+            $offset = (int)$match[1];
+            if (self::offsetIsProtected($offset, $protectedRanges)) {
+                continue;
+            }
+            $content = substr_replace($content, $replacer($fragment), $offset, strlen($fragment));
+        }
+
+        return $content;
+    }
+
+    /**
+     * Locate byte ranges [start, end) that must never be rewritten:
+     * HTML comments, raw-text elements (script/style/textarea/title/xmp), and HTML tags
+     * (respecting single- and double-quoted attribute values).
+     *
+     * @return list<array{0: int, 1: int}>
+     */
+    private static function findProtectedRanges(string $content): array
+    {
+        $ranges = [];
+        $len = strlen($content);
+        $i = 0;
+
+        while ($i < $len) {
+            $lt = strpos($content, '<', $i);
+            if ($lt === false) {
+                break;
+            }
+
+            if (substr($content, $lt, 4) === '<!--') {
+                $end = strpos($content, '-->', $lt + 4);
+                $rangeEnd = $end === false ? $len : $end + 3;
+                $ranges[] = [$lt, $rangeEnd];
+                $i = $rangeEnd;
+                continue;
+            }
+
+            $pos = $lt + 1;
+            $quote = null;
+            while ($pos < $len) {
+                $ch = $content[$pos];
+                if ($quote !== null) {
+                    if ($ch === $quote) {
+                        $quote = null;
+                    }
+                } elseif ($ch === '"' || $ch === "'") {
+                    $quote = $ch;
+                } elseif ($ch === '>') {
+                    break;
+                }
+                $pos++;
+            }
+
+            $tagEnd = $pos < $len ? $pos + 1 : $len;
+            $tagSnippet = substr($content, $lt, $tagEnd - $lt);
+
+            if (preg_match('/^<(script|style|textarea|title|xmp)(?:\s|>|\/>)/i', $tagSnippet, $tagMatch) === 1) {
+                $rawTag = strtolower($tagMatch[1]);
+                if (!str_ends_with($tagSnippet, '/>')) {
+                    if (preg_match('/<\/' . $rawTag . '\s*>/i', $content, $closeMatch, PREG_OFFSET_CAPTURE, $tagEnd) === 1) {
+                        $rangeEnd = (int)$closeMatch[0][1] + strlen((string)$closeMatch[0][0]);
+                        $ranges[] = [$lt, $rangeEnd];
+                        $i = $rangeEnd;
+                        continue;
+                    }
+                    $ranges[] = [$lt, $len];
+                    break;
+                }
+            }
+
+            $ranges[] = [$lt, $tagEnd];
+            $i = $tagEnd;
+        }
+
+        return $ranges;
+    }
+
+    /**
+     * @param list<array{0: int, 1: int}> $ranges
+     */
+    private static function offsetIsProtected(int $offset, array $ranges): bool
+    {
+        foreach ($ranges as [$start, $end]) {
+            if ($offset >= $start && $offset < $end) {
+                return true;
+            }
+            if ($start > $offset) {
+                break;
+            }
+        }
+
+        return false;
     }
 }
