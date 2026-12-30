@@ -226,7 +226,7 @@ final class MathMlFrontendRendererTest extends TestCase
     public function testProcessIsMarkedAsAllowedCallableForTypo3UserFunc(): void
     {
         $method = new \ReflectionMethod(MathMlFrontendRenderer::class, 'process');
-        $names = array_map(static fn (\ReflectionAttribute $a): string => $a->getName(), $method->getAttributes());
+        $names = array_map(static fn(\ReflectionAttribute $a): string => $a->getName(), $method->getAttributes());
         self::assertContains('TYPO3\\CMS\\Core\\Attribute\\AsAllowedCallable', $names);
     }
 
@@ -274,7 +274,6 @@ final class MathMlFrontendRendererTest extends TestCase
             self::assertSame($input, $renderer->process($input), 'Protected context was modified: ' . $input);
         }
     }
-
 
     public function testHtmlNamedEntitiesInMathMlAreNormalizedSafely(): void
     {

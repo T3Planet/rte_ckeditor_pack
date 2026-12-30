@@ -143,6 +143,12 @@ final class MathMlFrontendRenderer extends DefaultSanitizerBuilder
     ];
 
     /**
+     * Extends TYPO3's DefaultSanitizerBuilder with a strict MathML allow-list
+     * for RTE output rendered via lib.parseFunc_RTE (lib.parseFunc_RTE.htmlSanitize.build).
+     */
+    private ?Behavior $mathBehavior = null;
+
+    /**
      * TypoScript userFunc entry point (lib.parseFunc_RTE.nonTypoTagUserFunc).
      *
      * @param string $content
@@ -543,7 +549,7 @@ final class MathMlFrontendRenderer extends DefaultSanitizerBuilder
             $tokens = preg_split('/\s+/', trim($value)) ?: [];
             $safeTokens = array_values(array_filter(
                 $tokens,
-                static fn (string $token): bool => preg_match('/^wrs_[a-z0-9_-]+$/i', $token) === 1
+                static fn(string $token): bool => preg_match('/^wrs_[a-z0-9_-]+$/i', $token) === 1
             ));
             return $safeTokens !== [] ? implode(' ', $safeTokens) : null;
         }
@@ -723,12 +729,6 @@ final class MathMlFrontendRenderer extends DefaultSanitizerBuilder
         return $text !== '' ? $text : 'Formula';
     }
 
-    /**
-     * Extends TYPO3's DefaultSanitizerBuilder with a strict MathML allow-list
-     * for RTE output rendered via lib.parseFunc_RTE (lib.parseFunc_RTE.htmlSanitize.build).
-     */
-    private ?Behavior $mathBehavior = null;
-
     protected function createBehavior(): Behavior
     {
         if ($this->mathBehavior !== null) {
@@ -779,7 +779,7 @@ final class MathMlFrontendRenderer extends DefaultSanitizerBuilder
         $iframeAttrs = [
             (new Behavior\Attr('src', Behavior\Attr::MANDATORY))
                 ->addValues(new Behavior\ClosureAttrValue(
-                    static fn (string $value): bool => RteMarkupTransformationUtility::isAllowedHttpSrc($value)
+                    static fn(string $value): bool => RteMarkupTransformationUtility::isAllowedHttpSrc($value)
                 )),
             new Behavior\Attr('title'),
             new Behavior\Attr('width'),

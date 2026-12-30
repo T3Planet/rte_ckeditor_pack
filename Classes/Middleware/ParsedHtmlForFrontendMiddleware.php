@@ -17,12 +17,13 @@ use Psr\Http\Server\MiddlewareInterface;
 use Psr\Http\Server\RequestHandlerInterface;
 use T3Planet\RteCkeditorPack\Utility\MathMlFrontendRenderer;
 use T3Planet\RteCkeditorPack\Utility\RteMarkupTransformationUtility;
-use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Core\Http\StreamFactory;
 use TYPO3\CMS\Core\TypoScript\FrontendTypoScript;
+use TYPO3\CMS\Core\Utility\GeneralUtility;
 
 class ParsedHtmlForFrontendMiddleware implements MiddlewareInterface
 {
+    private const MATHML_USER_FUNC = MathMlFrontendRenderer::class . '->process';
     /**
      * @param ServerRequestInterface $request
      * @param RequestHandlerInterface $handler
@@ -72,8 +73,6 @@ class ParsedHtmlForFrontendMiddleware implements MiddlewareInterface
     {
         return RteMarkupTransformationUtility::isVisualEditorEditMode($request);
     }
-
-    private const MATHML_USER_FUNC = MathMlFrontendRenderer::class . '->process';
 
     /**
      * Make sanitized MathML rendering available for lib.parseFunc_RTE even when the pack

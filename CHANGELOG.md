@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.4.1 - 2026-12-30
+
+- [SECURITY] Scope MathML normalization to RTE and enforce allow-list
+- [SECURITY] Fix MathML regressions and scope embed decoding to RTE
+- [BUGFIX] Strip collaboration markers in RTE before htmlSanitize
+
 ## 3.4.0 - 2026-12-10
 
 - [TASK] Updated CKEditor 5 from 48.5.2 to 49.1.0

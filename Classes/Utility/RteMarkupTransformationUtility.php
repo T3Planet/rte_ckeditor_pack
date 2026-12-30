@@ -240,7 +240,7 @@ final class RteMarkupTransformationUtility
 
         $content = (string)preg_replace_callback(
             '/<oembed\\b([^>]*?)\\burl=(["\'])(.*?)\\2([^>]*)>(?:<\\/oembed>)?/is',
-            static fn (array $matches): string => self::buildOembedIframe($matches[3]),
+            static fn(array $matches): string => self::buildOembedIframe($matches[3]),
             $content
         );
 
@@ -268,7 +268,7 @@ final class RteMarkupTransformationUtility
 
         $content = (string)preg_replace_callback(
             '/<iframe\\b([^>]*?)(?:>(?:<\\/iframe>)?|\\s*\\/?>)/is',
-            static fn (array $matches): string => self::buildIframe($matches[1]),
+            static fn(array $matches): string => self::buildIframe($matches[1]),
             $content
         );
 
