@@ -61,8 +61,14 @@ Activate the Extension
 Add TypoScript or Site Set
 ==========================
 
-The extension ships TypoScript setup that registers the RTE presets and
-backend modules. Choose one of the following integration methods.
+The extension ships TypoScript setup that provides the frontend image and
+link rendering for RTE content. Include it through one of the following
+integration methods.
+
+Sanitized MathML and allow-listed embed rendering for RTE content (:typoscript:`lib.parseFunc_RTE`)
+is enabled automatically, even when this TypoScript or site set is not
+included. The site set or static template is still required for the RTE
+image and link rendering.
 
 Via Site Set (recommended for TYPO3 v13.1+)
 -------------------------------------------

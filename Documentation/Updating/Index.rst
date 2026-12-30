@@ -34,6 +34,17 @@ Review the changelog of all versions released since your current installation. T
 
 Run the update on a test or staging environment, if possible. This allows you to identify any conflicts or required configuration updates safely. Always create a full database and file backup before updating the extension. This ensures you can roll back quickly in case of unexpected issues.
 
+After Updating to 3.4.1
+-----------------------
+
+Version 3.4.1 scopes MathML normalization to RTE output and sanitizes MathML
+with a strict allow-list. Visitor-escaped page text is no longer decoded by
+the frontend middleware.
+
+* Flush all TYPO3 caches after updating.
+* No database schema change is required for 3.4.1.
+* Composer: ``composer update t3planet/rte-ckeditor-pack``.
+
 After Updating to 3.4.0
 -----------------------
 
